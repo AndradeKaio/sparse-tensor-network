@@ -1,0 +1,639 @@
+#!/usr/bin/env python3
+import os, sys, re, csv, json, argparse, subprocess
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BENCH = os.path.dirname(HERE)  # prisma-bench root
+sys.path.insert(0, BENCH)
+sys.path.insert(0, os.path.join(HERE, "plans"))
+from common import mtx_tns as mt
+from common.progress import SweepProgress
+from prisma_parse import parse_summary as _prisma_parse
+from galley_parse import parse_physical_plan as _galley_parse, render as _galley_render
+
+
+def _plan_entry(e, N, d, planner, estimator, cost, plan_str, nodes, status="ok"):
+    """One plan record in the shared plan-IR schema (prisma_plans_v1_all.json)."""
+    idx = sorted(set(c for c in e["einsum"] if c.isalpha()))
+    return dict(
+        name=e["slug"],
+        einsum=e["einsum"],
+        operands=e["operands"],
+        output=e["output"],
+        formats=e["formats"],
+        dims={c: N for c in idx},
+        planner=planner,
+        estimator=estimator,
+        cost=cost,
+        density=d,
+        plan=plan_str,
+        nodes=nodes,
+        config=f"N{N}_d{d}",
+        status=status,
+    )
+
+
+def _load_store(path):
+    """key (name, config, estimator) -> entry; lets repeated sweeps accumulate."""
+    if os.path.exists(path):
+        try:
+            return {
+                (x["name"], x["config"], x.get("estimator")): x
+                for x in json.load(open(path))
+            }
+        except Exception:
+            return {}
+    return {}
+
+
+RUN = os.environ.get("RUN_PRISMA", os.path.join(HERE, "build", "einsum_run_prisma"))
+LLVM_LIB = os.environ.get("LLVM_LIB", "/usr/lib/llvm-21/lib")
+GALLEY = os.environ.get("RUN_GALLEY", os.path.join(HERE, "galley_bench.jl"))
+JULIA = os.environ.get("JULIA", "julia")
+TACO = os.environ.get("RUN_TACO", os.path.join(HERE, "build", "taco_runner"))
+SPARSEAUTO_LIB = os.environ.get("SPARSEAUTO_LIB", "/tmp/SparseLNR/build/lib")
+SPLNR_BUILD = os.path.dirname(SPARSEAUTO_LIB)
+SPLNR_ROOT = os.path.dirname(SPLNR_BUILD)
+SPARSEAUTO_DIR = os.path.join(HERE, "sparseauto")
+SPARSEAUTO_SCHED = os.path.join(SPARSEAUTO_DIR, "sched.py")
+sys.path.insert(0, SPARSEAUTO_DIR)
+import build_baskets as SA  # ensure_basket() + gen_configs (uses $SPARSEAUTO_FRAMEWORK)
+
+# Which (einsum, format) cells SparseAuto can run = those with a basket. Populated by a
+# pre-pass in main() that lazily builds a basket per expression via the cloned framework.
+SPARSEAUTO_SUPPORTED = set()
+SPARSEAUTO_BASKET_TIMEOUT = int(os.environ.get("SPARSEAUTO_BASKET_TIMEOUT", "900"))
+
+
+def _splnr_compile(cpp_path, bin_path):
+    """g++-compile one generated SparseAuto cell against the SparseLNR libtaco.
+    Returns (ok, stderr)."""
+    cmd = [
+        "g++",
+        "-std=c++17",
+        "-O3",
+        "-fopenmp",
+        f"-I{os.path.join(SPLNR_ROOT, 'include')}",
+        f"-I{os.path.join(SPLNR_BUILD, 'include')}",
+        f"-I{SPARSEAUTO_DIR}",  # sa_load.hpp (-> ../../common)
+        cpp_path,
+        "-o",
+        bin_path,
+        f"-L{SPARSEAUTO_LIB}",
+        "-ltaco",
+        f"-Wl,-rpath,{SPARSEAUTO_LIB}",
+        "-ldl",
+    ]
+    pr = subprocess.run(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=600
+    )
+    return pr.returncode == 0, pr.stderr
+
+
+def _slug(einsum, fmt):
+    """Filesystem/key-safe identity for a row from its (einsum, format)."""
+    e = einsum.replace("->", "-").replace(",", "_").replace(" ", "")
+    return e + "__" + fmt.replace(",", "")
+
+
+PRISMA_MODES = {
+    "prisma-lazy": {"NOPAR": "1"},
+    "prisma-assemble": {"ASSEMBLE": "1"},
+    "prisma-parallel-lazy": {"FULLMT": "1"},
+}
+
+
+def env(th):
+    ld = ":".join(
+        [
+            LLVM_LIB,
+            "/usr/lib/x86_64-linux-gnu",
+            "/lib/aarch64-linux-gnu",
+            os.environ.get("LD_LIBRARY_PATH", ""),
+        ]
+    )
+    return {
+        **os.environ,
+        "OPENBLAS_NUM_THREADS": str(th),
+        "OMP_NUM_THREADS": str(th),
+        "LD_LIBRARY_PATH": ld,
+    }
+
+
+def julia_env(th):
+    e = {**os.environ, "OPENBLAS_NUM_THREADS": str(th), "OMP_NUM_THREADS": str(th)}
+    e.pop("LD_LIBRARY_PATH", None)
+    return e
+
+
+def _f(x):
+    try:
+        return float(x)
+    except ValueError:
+        return None
+
+
+def gen_inputs(datadir, e, N, D, seed=7):
+    rng = np.random.default_rng(seed)
+    dense = []
+    for i, (o, fmt) in enumerate(zip(e["operands"], e["formats"])):
+        shp = (N,) * len(o)
+        A = (
+            (rng.random(shp) < D).astype(float) * rng.uniform(1, 2, shp)
+            if "s" in fmt
+            else rng.uniform(1, 2, shp)
+        )
+        dense.append(A)
+        mt.write(os.path.join(datadir, f"op{i}"), A, sparse=("s" in fmt))
+    return dense
+
+
+def run_galley(datadir, einsum, N, th, reps, timeout=1800):
+    rbin = os.path.join(datadir, "R_galley.bin")
+    if os.path.exists(rbin):
+        os.remove(rbin)
+    try:
+        pr = subprocess.run(
+            [JULIA, f"--threads={th}", GALLEY, datadir, einsum, str(N), str(reps)],
+            stdout=subprocess.PIPE,
+            text=True,
+            env=julia_env(th),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None, [], "timeout"
+    except FileNotFoundError:
+        return None, [], "nojulia"
+    ts = [v for v in (_f(x) for x in pr.stdout.split()) if v is not None]
+    R = np.fromfile(rbin) if os.path.exists(rbin) else None
+    return R, ts, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}")
+
+
+def run_taco(datadir, einsum, N, th, reps, timeout=1800):
+    # TACO returns (symbolic, compute, total)
+    # All outputs are forced to be dense to avoid unsupported sparse outputs
+    rbin = os.path.join(datadir, "R_taco.bin")
+    if os.path.exists(rbin):
+        os.remove(rbin)
+    try:
+        pr = subprocess.run(
+            [TACO, datadir, einsum, str(N), str(reps)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env(th),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None, [], "timeout"
+    except FileNotFoundError:
+        return None, [], "notaco"
+    triples = []
+    for ln in pr.stdout.splitlines():
+        nums = [v for v in (_f(x) for x in ln.split()) if v is not None]
+        if len(nums) >= 3:
+            triples.append((nums[0], nums[1], nums[2]))
+        elif len(nums) == 1:
+            triples.append((0.0, nums[0], nums[0]))
+    R = np.fromfile(rbin) if os.path.exists(rbin) else None
+    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}")
+
+
+def sparseauto_env(th):
+    return {
+        **os.environ,
+        "OMP_NUM_THREADS": str(th),
+        "LD_LIBRARY_PATH": ":".join(
+            [SPARSEAUTO_LIB, os.environ.get("LD_LIBRARY_PATH", "")]
+        ),
+    }
+
+
+def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
+    """Run SparseAuto on this cell with ITS own optimizer-chosen schedule, compiled per
+    cell. Lazily builds the schedule basket via the cloned framework (shipped kernels are
+    reused), measures the optimizer time (schedule selection) as plan_ms, then compiles
+    and times the kernel. Returns (R, triples, status, plan_ms)."""
+    variant = "par" if th > 1 else "ser"
+    cpp_path = os.path.join(datadir, f"sa_{variant}.cpp")
+    bin_path = os.path.join(datadir, f"sa_{variant}")
+    plan_path = os.path.join(datadir, "sa_plan_ms.txt")  # optimizer time, per cell
+    if not os.path.exists(bin_path):
+        ok, st = SA.ensure_basket(einsum, fmt, timeout=SPARSEAUTO_BASKET_TIMEOUT)
+        if not ok:
+            return (
+                None,
+                [],
+                st,
+                "",
+            )  # no basket (enum_timeout / *_rc1 / shipped-missing)
+        try:  # artifact scheduler+emitter -> .cpp (PICK_MS on stderr = optimizer time)
+            sp = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    SPARSEAUTO_SCHED,
+                    "--cpp",
+                    einsum,
+                    fmt,
+                    datadir,
+                    str(N),
+                    str(th),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=300,
+            )
+        except Exception:
+            return None, [], "noschedule", ""
+        if not sp.stdout.strip():
+            return None, [], "unsupported", ""
+        m = re.search(r"PICK_MS\s+([\d.]+)", sp.stderr)
+        if m:
+            with open(plan_path, "w") as f:
+                f.write(m.group(1))
+        with open(cpp_path, "w") as f:
+            f.write(sp.stdout)
+        try:
+            ok, err = _splnr_compile(cpp_path, bin_path)
+        except subprocess.TimeoutExpired:
+            return None, [], "buildtimeout", ""
+        if not ok:
+            with open(os.path.join(datadir, f"sa_{variant}.build.err"), "w") as f:
+                f.write(err)
+            return None, [], "buildfail", ""
+    plan_ms = open(plan_path).read().strip() if os.path.exists(plan_path) else ""
+    rbin = os.path.join(datadir, "R_sparselnr.bin")
+    if os.path.exists(rbin):
+        os.remove(rbin)
+    try:
+        pr = subprocess.run(
+            [bin_path, datadir, str(reps)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=sparseauto_env(th),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None, [], "timeout", plan_ms
+    except FileNotFoundError:
+        return None, [], "nosparseauto", plan_ms
+    triples = []
+    for ln in pr.stdout.splitlines():
+        nums = [v for v in (_f(x) for x in ln.split()) if v is not None]
+        if len(nums) >= 3:
+            triples.append((nums[0], nums[1], nums[2]))
+        elif len(nums) == 1:
+            triples.append((0.0, nums[0], nums[0]))
+    R = np.fromfile(rbin) if os.path.exists(rbin) else None
+    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), plan_ms
+
+
+def oracle_of(e, dense):
+    return np.asarray(np.einsum(e["einsum"], *dense, optimize=True), float).ravel()
+
+
+def read_exprs(path):
+    out = []
+    for line in open(path):
+        if line.startswith("#") or not line.strip():
+            continue
+        einsum, fmt = next(csv.reader([line]))[:2]
+        einsum, fmt = einsum.strip(), fmt.strip()
+        ops = einsum.split("->")[0].split(",")
+        perlevel = (
+            fmt.split(",")
+            if "," in fmt
+            else [
+                "d" + "s" * (len(o) - 1) if fmt[i] == "s" else "d" * len(o)
+                for i, o in enumerate(ops)
+            ]
+        )
+        scalar = "".join("s" if "s" in p else "d" for p in perlevel)
+        out.append(
+            {
+                "slug": _slug(einsum, ",".join(perlevel)),
+                "einsum": einsum,
+                "operands": ops,
+                "output": einsum.split("->")[1].strip(),
+                "scalar_fmt": scalar,
+                "formats": perlevel,
+            }
+        )
+    return out
+
+
+def run_prisma_one(datadir, einsum, N, th, reps, extra_env, timeout=1800):
+    rbin = os.path.join(datadir, "R_prisma.bin")
+    if os.path.exists(rbin):
+        os.remove(rbin)
+    e = env(th)
+    e.update(extra_env)
+    try:
+        pr = subprocess.run(
+            [RUN, datadir, einsum, str(N), str(reps)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=e,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None, [], "timeout", "", "", None
+    # Uniform rule: compute = total - symbolic.
+    triples = []
+    for ln in pr.stdout.splitlines():
+        nums = [v for v in (_f(x) for x in ln.split()) if v is not None]
+        if len(nums) >= 3:
+            triples.append((nums[0], nums[1], nums[2]))
+        elif len(nums) == 1:
+            triples.append((0.0, nums[0], nums[0]))
+    R = np.fromfile(rbin) if os.path.exists(rbin) else None
+    summary, plan_ms, cost = "", "", None
+    for ln in pr.stderr.splitlines():
+        if "summary:" in ln:
+            summary = ln.split("summary:", 1)[1].strip()
+        if "plan_ms=" in ln:
+            plan_ms = ln.split("plan_ms=", 1)[1].strip()
+        if "cost=" in ln:
+            cost = _f(ln.split("cost=", 1)[1].split(",", 1)[0])
+    st = "ok" if pr.returncode == 0 else f"rc{pr.returncode}"
+    return R, triples, st, summary, plan_ms, cost
+
+
+def dims_str(e, N):
+    idx = sorted(set(c for c in e["einsum"] if c.isalpha()))
+    return ",".join(f"{c}={N}" for c in idx)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sizes", default="128,256,512")
+    ap.add_argument("--dens", default="0.1,0.01,0.001")
+    ap.add_argument("--threads", default="1,8,16")
+    ap.add_argument("--reps", type=int, default=10)
+    ap.add_argument(
+        "--modes",
+        default="prisma-lazy,prisma-assemble,prisma-parallel-lazy,galley,taco",
+    )
+    ap.add_argument("--check", default="true")
+    ap.add_argument(
+        "--no-progress",
+        action="store_true",
+        help="disable the live tqdm progress bars (force the plain scrolling log).",
+    )
+    ap.add_argument(
+        "--estimator",
+        default="dcstats",
+        choices=["dcstats", "cohen"],
+        help="nnz estimator the in-process planner uses (prisma modes)",
+    )
+    ap.add_argument(
+        "--timeout",
+        type=int,
+        default=1800,
+        help="per-cell wall-clock budget (s) for every contender",
+    )
+    ap.add_argument("--out", default=os.path.join(HERE, "results.csv"))
+    ap.add_argument("--datadir", default=os.path.join(HERE, "temp"))
+    ap.add_argument(
+        "--save-plans",
+        action="store_true",
+        help="append each config's plan-IR to prisma.json/galley.json (for cross-"
+        "planner plan diffing; taco/sparselnr have no planner). Off by default.",
+    )
+    a = ap.parse_args()
+    NS = [int(x) for x in a.sizes.split(",")]
+    DS = [float(x) for x in a.dens.split(",")]
+    THS = [int(x) for x in a.threads.split(",")]
+    modes = a.modes.split(",")
+
+    est_env = {"ESTIMATOR": "cohen"} if a.estimator == "cohen" else {}
+    est_label = "cohen" if a.estimator == "cohen" else "full-dc"
+    check = a.check.lower() in ("1", "true", "yes")
+    exprs = read_exprs(os.path.join(HERE, "expressions.csv"))
+
+    # plan JSONs (next to results.csv), only with --save-plans: one entry per new
+    # config, appended so prisma & galley plans can be diffed. taco/sparselnr have
+    # no planner -> none. galley dumps its physical plan only when SAVE_PLANS is set.
+    # TODO: create a parser to dump sparseauto plans into `sparseauto.json`.
+    save_plans = a.save_plans
+    if save_plans:
+        os.environ["SAVE_PLANS"] = "1"  # tells galley_bench.jl to dump its plan
+    outdir = os.path.dirname(os.path.abspath(a.out))
+    prisma_json = os.path.join(outdir, "prisma.json")
+    galley_json = os.path.join(outdir, "galley.json")
+    pstore = _load_store(prisma_json) if save_plans else {}
+    gstore = _load_store(galley_json) if save_plans else {}
+
+    f = open(a.out, "w", newline="")
+    w = csv.writer(f)
+    f.write(
+        f"# prisma einsum sweep | modes={a.modes} threads={a.threads} reps={a.reps} | "
+        f"{'oracle-verified' if check else 'timing-only, correctness not checked'}\n"
+    )
+    f.write(
+        "# compiler = mode; summary = ndp-v1 contraction tree, each node suffixed "
+        "with its output format e.g. ((A*B*C)ds*D)dd; times in ms (total = symbolic "
+        "+ compute; symbolic=0 means no assemble split); "
+        "FAIL = wrong/crashed/unsupported, TIMEOUT = exceeded budget.\n"
+    )
+    w.writerow(
+        [
+            "run",
+            "compiler",
+            "estimator",
+            "expression",
+            "format",
+            "threads",
+            "density",
+            "dimensions",
+            "summary",
+            "plan_ms",
+            "symbolic",
+            "compute",
+            "total",
+        ]
+    )
+
+    # Every mode attempts every cell; a sparseauto cell whose basket can't be built is
+    # recorded FAIL by run_sparseauto (its optimizer time is measured per cell, not in a
+    # separate pre-pass).
+    def will_run(e, m):
+        return True
+
+    prog = SweepProgress(
+        exprs=exprs,
+        sizes=NS,
+        dens=DS,
+        modes=modes,
+        threads=THS,
+        will_run=will_run,
+        enabled=not a.no_progress,
+    )
+
+    for e in exprs:
+        for N in NS:
+            dims = dims_str(e, N)
+            for d in DS:
+                dd = os.path.join(a.datadir, f"{e['slug']}_N{N}_d{d}")
+                os.makedirs(dd, exist_ok=True)
+                prog.cell(e, N, d)
+                prog.note(f"  gen inputs: {e['slug']} N{N} d{d}")
+                dense = gen_inputs(dd, e, N, d)
+                ref = oracle_of(e, dense) if check else None
+                for m in modes:
+                    for th in THS:
+                        if not will_run(e, m):
+                            continue  # skipped (e.g. sparseauto, no schedule) -> no row
+                        prog.start_run(m, th)
+                        if m == "galley":
+                            R, ts, st = run_galley(
+                                dd, e["einsum"], N, th, a.reps, a.timeout
+                            )
+                            pstr = "galley"
+                            # TODO: measure galleys plan timing
+                            plan_ms = ""  # galley plans internally; not measured here
+                            triples = [(0.0, t, t) for t in ts]  # no symbolic phase
+                            # capture galley's physical plan once per config
+                            gkey = (e["slug"], f"N{N}_d{d}", "galley-faq")
+                            pf = os.path.join(dd, "galley_plan.txt")
+                            if save_plans and gkey not in gstore and os.path.exists(pf):
+                                txt = open(pf).read()
+                                if "Physical Plan" in txt:
+                                    try:
+                                        ni, nodes = _galley_parse(
+                                            txt, e["operands"], e["output"]
+                                        )
+                                        gstore[gkey] = _plan_entry(
+                                            e,
+                                            N,
+                                            d,
+                                            "galley",
+                                            "galley-faq",
+                                            None,
+                                            _galley_render(nodes, ni, e["operands"]),
+                                            nodes,
+                                        )
+                                        json.dump(
+                                            list(gstore.values()),
+                                            open(galley_json, "w"),
+                                            indent=1,
+                                        )
+                                    except Exception as ex:
+                                        print(
+                                            f"   [plan] galley parse failed: {ex}",
+                                            flush=True,
+                                        )
+                        elif m == "taco":
+                            R, triples, st = run_taco(
+                                dd, e["einsum"], N, th, a.reps, a.timeout
+                            )
+                            pstr = "taco"
+                            plan_ms = ""
+                        elif m == "sparseauto":
+                            fmt = ",".join(e["formats"])
+                            R, triples, st, plan_ms = run_sparseauto(
+                                dd, e["einsum"], fmt, N, th, a.reps, a.timeout
+                            )
+                            pstr = "sparseauto"  # plan_ms = SparseAuto optimizer time
+                        else:
+                            R, triples, st, pstr, plan_ms, pcost = run_prisma_one(
+                                dd,
+                                e["einsum"],
+                                N,
+                                th,
+                                a.reps,
+                                {**PRISMA_MODES[m], **est_env},
+                                a.timeout,
+                            )
+                            # capture prisma's plan once per (config, estimator)
+                            pkey = (e["slug"], f"N{N}_d{d}", est_label)
+                            if (
+                                save_plans
+                                and st == "ok"
+                                and pstr
+                                and pkey not in pstore
+                            ):
+                                try:
+                                    ni, nodes = _prisma_parse(
+                                        pstr, e["operands"], e["output"]
+                                    )
+                                    pstore[pkey] = _plan_entry(
+                                        e,
+                                        N,
+                                        d,
+                                        "prisma-v1",
+                                        est_label,
+                                        pcost,
+                                        pstr,
+                                        nodes,
+                                    )
+                                    json.dump(
+                                        list(pstore.values()),
+                                        open(prisma_json, "w"),
+                                        indent=1,
+                                    )
+                                except Exception as ex:
+                                    print(
+                                        f"   [plan] prisma parse failed: {ex}",
+                                        flush=True,
+                                    )
+                        # tag=None means success (write per-rep triples); else FAIL/TIMEOUT
+                        if st == "timeout":
+                            tag = "TIMEOUT"
+                        elif st == "unsupported":
+                            tag = (
+                                "UNSUPPORTED"  # SparseLNR has no schedule for this expr
+                            )
+                        elif st != "ok" or not triples:
+                            tag = "FAIL"
+                        elif check and ref is not None:
+                            if R is not None and R.size == max(ref.size, 1):
+                                rel = np.abs(R - ref).max() / (
+                                    np.abs(ref).max() + 1e-30
+                                )
+                                tag = None if rel < 1e-6 else "FAIL"
+                            else:
+                                tag = "FAIL"
+                        else:
+                            tag = None
+                        est = est_label  # prisma planner's nnz estimator
+                        if m == "galley":
+                            est = "galley"
+                        elif m == "taco":
+                            est = "taco"
+                        elif m == "sparseauto":
+                            est = "sparseauto"  # no nnz estimator; its own autoscheduler
+                        row = [m, est, e["einsum"], ",".join(e["formats"]), th, d, dims]
+                        if tag is not None:
+                            w.writerow([0] + row + [pstr, plan_ms, tag, tag, tag])
+                        else:
+                            for ridx, (sy, co, to) in enumerate(triples):
+                                w.writerow(
+                                    [ridx]
+                                    + row
+                                    + [
+                                        pstr,
+                                        plan_ms,
+                                        f"{sy:.4f}",
+                                        f"{co:.4f}",
+                                        f"{to:.4f}",
+                                    ]
+                                )
+                        f.flush()
+                        best = min((to for _, _, to in triples), default=float("nan"))
+                        prog.run_done(m, th, tag or "ok", best)
+    prog.close()
+    f.close()
+    print("-> " + a.out)
+    if pstore:
+        print(f"-> {prisma_json}  ({len(pstore)} prisma plans)")
+    if gstore:
+        print(f"-> {galley_json}  ({len(gstore)} galley plans)")
+
+
+if __name__ == "__main__":
+    main()
