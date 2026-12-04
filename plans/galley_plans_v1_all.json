@@ -1,0 +1,3032 @@
+[
+ {
+  "name": "chain3",
+  "origin": "galley",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "chain3",
+  "origin": "galley",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "((A*B)bd*C)bd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     3,
+     2
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "chain3",
+  "origin": "galley",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "((A*B)hb*C)hb",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     3,
+     2
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "hb",
+    "levels": "hb"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "chain4",
+  "origin": "galley",
+  "einsum": "ij,jk,kl,lm->im",
+  "operands": [
+   "ij",
+   "jk",
+   "kl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "((A*(B*C)dd)dd*D)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     5,
+     3
+    ],
+    "out_indices": "im",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "chain4",
+  "origin": "galley",
+  "einsum": "ij,jk,kl,lm->im",
+  "operands": [
+   "ij",
+   "jk",
+   "kl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "((A*B)bd*(C*D)bd)dd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     2,
+     3
+    ],
+    "out_indices": "km",
+    "contract": "l",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     4,
+     5
+    ],
+    "out_indices": "im",
+    "contract": "k",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "chain4",
+  "origin": "galley",
+  "einsum": "ij,jk,kl,lm->im",
+  "operands": [
+   "ij",
+   "jk",
+   "kl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A*(B*(C*D)hb)hb)hb",
+  "nodes": [
+   {
+    "operands": [
+     2,
+     3
+    ],
+    "out_indices": "km",
+    "contract": "l",
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     1,
+     4
+    ],
+    "out_indices": "jm",
+    "contract": "k",
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     0,
+     5
+    ],
+    "out_indices": "im",
+    "contract": "j",
+    "fmt": "hb",
+    "levels": "hb"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "abcd-SSDD",
+  "origin": "galley",
+  "einsum": "ij,jk,kl,lm->im",
+  "operands": [
+   "ij",
+   "jk",
+   "kl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "((A*B)dd*(C*D[lm->ml])dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2,
+     5
+    ],
+    "out_indices": "km",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4,
+     6
+    ],
+    "out_indices": "im",
+    "contract": "k",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "abcd-SSDD",
+  "origin": "galley",
+  "einsum": "ij,jk,kl,lm->im",
+  "operands": [
+   "ij",
+   "jk",
+   "kl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(((A*B)bd*C[kl->lk])dd*D[lm->ml])dd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "lk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4,
+     5
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "im",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "abcd-SSDD",
+  "origin": "galley",
+  "einsum": "ij,jk,kl,lm->im",
+  "operands": [
+   "ij",
+   "jk",
+   "kl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(((A*B)hb*C[kl->lk])bd*D[lm->ml])bd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "lk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4,
+     5
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "im",
+    "contract": "l",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "((A*B[jk->kj])dd*C[kl->lk])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "lk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4,
+     5
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "((A*B[jk->kj])dd*C[kl->lk])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "lk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4,
+     5
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "((A*B[jk->kj])bd*C[kl->lk])bd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "lk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4,
+     5
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,ik,jk,jl->il",
+  "operands": [
+   "ij",
+   "ik",
+   "jk",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "((A*B[ik->ki]*C[jk->kj])bd*D[jl->lj])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,ik,jk,jl->il",
+  "operands": [
+   "ij",
+   "ik",
+   "jk",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "((A*B[ik->ki]*C[jk->kj])sd*D[jl->lj])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "sd",
+    "levels": "sd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,ik,jk,jl->il",
+  "operands": [
+   "ij",
+   "ik",
+   "jk",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "((A*B[ik->ki]*C[jk->kj])sb*D[jl->lj])bd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "sb",
+    "levels": "sb"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM-had",
+  "origin": "galley",
+  "einsum": "ik,kj,kj,jl->il",
+  "operands": [
+   "ik",
+   "kj",
+   "kj",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "((A*C[kj->jk]*C[kj->jk])dd*D[jl->lj])dd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ijk",
+    "contract": "",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "ijkl",
+    "contract": "",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM-had",
+  "origin": "galley",
+  "einsum": "ik,kj,kj,jl->il",
+  "operands": [
+   "ik",
+   "kj",
+   "kj",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "((A*C[kj->jk]*C[kj->jk])dd*D[jl->lj])dd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ijk",
+    "contract": "",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "ijkl",
+    "contract": "",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM-had",
+  "origin": "galley",
+  "einsum": "ik,kj,kj,jl->il",
+  "operands": [
+   "ik",
+   "kj",
+   "kj",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "((A*C[kj->jk]*C[kj->jk])bd*D[jl->lj])bd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ijk",
+    "contract": "",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "ijkl",
+    "contract": "",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,ik,jk,jl,lm->im",
+  "operands": [
+   "ij",
+   "ik",
+   "jk",
+   "jl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(((A*B[ik->ki]*C[jk->kj])bd*D[jl->lj])dd*E[lm->ml])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     5,
+     6
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     7,
+     8
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     9,
+     10
+    ],
+    "out_indices": "im",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 4,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,ik,jk,jl,lm->im",
+  "operands": [
+   "ij",
+   "ik",
+   "jk",
+   "jl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(((A*B[ik->ki]*C[jk->kj])hd*D[jl->lj])dd*E[lm->ml])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     5,
+     6
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "hd",
+    "levels": "hd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     7,
+     8
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     4
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     9,
+     10
+    ],
+    "out_indices": "im",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 4,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SDDMM-SpMM-SpMM",
+  "origin": "galley",
+  "einsum": "ij,ik,jk,jl,lm->im",
+  "operands": [
+   "ij",
+   "ik",
+   "jk",
+   "jl",
+   "lm"
+  ],
+  "output": "im",
+  "formats": [
+   "ds",
+   "dd",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(((A*B[ik->ki]*C[jk->kj])sb*D[jl->lj])bd*E[lm->ml])bd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     5,
+     6
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "sb",
+    "levels": "sb"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     7,
+     8
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     4
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     9,
+     10
+    ],
+    "out_indices": "im",
+    "contract": "l",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 4,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "triangle",
+  "origin": "galley",
+  "einsum": "ij,jk,ki->",
+  "operands": [
+   "ij",
+   "jk",
+   "ki"
+  ],
+  "output": "",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A*B*C[ki->ik])[]",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "ik",
+    "contract": null,
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     0,
+     1,
+     3
+    ],
+    "out_indices": "",
+    "contract": "ijk",
+    "fmt": "",
+    "levels": ""
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "triangle",
+  "origin": "galley",
+  "einsum": "ij,jk,ki->",
+  "operands": [
+   "ij",
+   "jk",
+   "ki"
+  ],
+  "output": "",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(A[ij->ji]*B*C)[]",
+  "nodes": [
+   {
+    "operands": [
+     0
+    ],
+    "out_indices": "ji",
+    "contract": null,
+    "fmt": "hd",
+    "levels": "hd"
+   },
+   {
+    "operands": [
+     3,
+     1,
+     2
+    ],
+    "out_indices": "",
+    "contract": "ijk",
+    "fmt": "",
+    "levels": ""
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "triangle",
+  "origin": "galley",
+  "einsum": "ij,jk,ki->",
+  "operands": [
+   "ij",
+   "jk",
+   "ki"
+  ],
+  "output": "",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A[ij->ji]*B*C)[]",
+  "nodes": [
+   {
+    "operands": [
+     0
+    ],
+    "out_indices": "ji",
+    "contract": null,
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     3,
+     1,
+     2
+    ],
+    "out_indices": "",
+    "contract": "ijk",
+    "fmt": "",
+    "levels": ""
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "bilinear",
+  "origin": "galley",
+  "einsum": "ij,jk,ik->",
+  "operands": [
+   "ij",
+   "jk",
+   "ik"
+  ],
+  "output": "",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A*B*C)[]",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1,
+     2
+    ],
+    "out_indices": "",
+    "contract": "ijk",
+    "fmt": "",
+    "levels": ""
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "bilinear",
+  "origin": "galley",
+  "einsum": "ij,jk,ik->",
+  "operands": [
+   "ij",
+   "jk",
+   "ik"
+  ],
+  "output": "",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(A*B*C)[]",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1,
+     2
+    ],
+    "out_indices": "",
+    "contract": "ijk",
+    "fmt": "",
+    "levels": ""
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "bilinear",
+  "origin": "galley",
+  "einsum": "ij,jk,ik->",
+  "operands": [
+   "ij",
+   "jk",
+   "ik"
+  ],
+  "output": "",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A*B*C)[]",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1,
+     2
+    ],
+    "out_indices": "",
+    "contract": "ijk",
+    "fmt": "",
+    "levels": ""
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "storcycle",
+  "origin": "galley",
+  "einsum": "ij,jk,kj,jl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kj",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A*(B*C[kj->jk])d*D)dd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     1,
+     4
+    ],
+    "out_indices": "j",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "d"
+   },
+   {
+    "operands": [
+     0,
+     5,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "storcycle",
+  "origin": "galley",
+  "einsum": "ij,jk,kj,jl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kj",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(A*(B*C[kj->jk])d*D)bd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "hd",
+    "levels": "hd"
+   },
+   {
+    "operands": [
+     1,
+     4
+    ],
+    "out_indices": "j",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "d"
+   },
+   {
+    "operands": [
+     0,
+     5,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "storcycle",
+  "origin": "galley",
+  "einsum": "ij,jk,kj,jl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kj",
+   "jl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A*B[jk->kj]*C*D)hb",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     2,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "jk",
+    "fmt": "hb",
+    "levels": "hb"
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "dbl-cycle",
+  "origin": "galley",
+  "einsum": "ij,jk,kj,jl,lj->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kj",
+   "jl",
+   "lj"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A*(B*C[kj->jk])d*D[jl->lj]*E)dd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     1,
+     5
+    ],
+    "out_indices": "j",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "d"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     0,
+     6,
+     7,
+     4
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "dbl-cycle",
+  "origin": "galley",
+  "einsum": "ij,jk,kj,jl,lj->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kj",
+   "jl",
+   "lj"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(A*(B*C[kj->jk])d*D[jl->lj]*E)bd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "hd",
+    "levels": "hd"
+   },
+   {
+    "operands": [
+     1,
+     5
+    ],
+    "out_indices": "j",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "d"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "hd",
+    "levels": "hd"
+   },
+   {
+    "operands": [
+     0,
+     6,
+     7,
+     4
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "dbl-cycle",
+  "origin": "galley",
+  "einsum": "ij,jk,kj,jl,lj->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kj",
+   "jl",
+   "lj"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "ds",
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A*B[jk->kj]*C*D[jl->lj]*E)hb",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "kj",
+    "contract": null,
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "lj",
+    "contract": null,
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     0,
+     5,
+     2,
+     6,
+     4
+    ],
+    "out_indices": "il",
+    "contract": "jk",
+    "fmt": "hb",
+    "levels": "hb"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "TTMc-3D",
+  "origin": "galley",
+  "einsum": "ikl,lj,kj,jm->im",
+  "operands": [
+   "ikl",
+   "lj",
+   "kj",
+   "jm"
+  ],
+  "output": "im",
+  "formats": [
+   "dss",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "((A*B[lj->jl]*C[kj->jk])dd*D[jm->mj])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "jl",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ij",
+    "contract": "kl",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "mj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "im",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "TTMc-3D",
+  "origin": "galley",
+  "einsum": "ikl,lj,kj,jm->im",
+  "operands": [
+   "ikl",
+   "lj",
+   "kj",
+   "jm"
+  ],
+  "output": "im",
+  "formats": [
+   "dss",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "((A*B[lj->jl]*C[kj->jk])dd*D[jm->mj])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "jl",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ij",
+    "contract": "kl",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "mj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "im",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "TTMc-3D",
+  "origin": "galley",
+  "einsum": "ikl,lj,kj,jm->im",
+  "operands": [
+   "ikl",
+   "lj",
+   "kj",
+   "jm"
+  ],
+  "output": "im",
+  "formats": [
+   "dss",
+   "dd",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "((A*B[lj->jl]*C[kj->jk])dd*D[jm->mj])dd",
+  "nodes": [
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "jl",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "jk",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4,
+     5
+    ],
+    "out_indices": "ij",
+    "contract": "kl",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     3
+    ],
+    "out_indices": "mj",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     6,
+     7
+    ],
+    "out_indices": "im",
+    "contract": "j",
+    "fmt": "dd",
+    "levels": "dd"
+   }
+  ],
+  "transposes": 3,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SpTTM-SpTTM",
+  "origin": "galley",
+  "einsum": "ijk,kl,lm->ijm",
+  "operands": [
+   "ijk",
+   "kl",
+   "lm"
+  ],
+  "output": "ijm",
+  "formats": [
+   "dss",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A*(B*C[lm->ml])dd)ddd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     1,
+     3
+    ],
+    "out_indices": "km",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4
+    ],
+    "out_indices": "ijm",
+    "contract": "k",
+    "fmt": "ddd",
+    "levels": "ddd"
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SpTTM-SpTTM",
+  "origin": "galley",
+  "einsum": "ijk,kl,lm->ijm",
+  "operands": [
+   "ijk",
+   "kl",
+   "lm"
+  ],
+  "output": "ijm",
+  "formats": [
+   "dss",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(A*(B*C[lm->ml])dd)ddd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     1,
+     3
+    ],
+    "out_indices": "km",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4
+    ],
+    "out_indices": "ijm",
+    "contract": "k",
+    "fmt": "ddd",
+    "levels": "ddd"
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SpTTM-SpTTM",
+  "origin": "galley",
+  "einsum": "ijk,kl,lm->ijm",
+  "operands": [
+   "ijk",
+   "kl",
+   "lm"
+  ],
+  "output": "ijm",
+  "formats": [
+   "dss",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128,
+   "m": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A*(B*C[lm->ml])dd)bdd",
+  "nodes": [
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "ml",
+    "contract": null,
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     1,
+     3
+    ],
+    "out_indices": "km",
+    "contract": "l",
+    "fmt": "dd",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     4
+    ],
+    "out_indices": "ijm",
+    "contract": "k",
+    "fmt": "bdd",
+    "levels": "bdd"
+   }
+  ],
+  "transposes": 1,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "star",
+  "origin": "galley",
+  "einsum": "ij,ik,il->jkl",
+  "operands": [
+   "ij",
+   "ik",
+   "il"
+  ],
+  "output": "jkl",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A[ij->ji]*B[ik->ki]*C)bdd",
+  "nodes": [
+   {
+    "operands": [
+     0
+    ],
+    "out_indices": "ji",
+    "contract": null,
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "bd",
+    "levels": "bd"
+   },
+   {
+    "operands": [
+     3,
+     4,
+     2
+    ],
+    "out_indices": "jkl",
+    "contract": "i",
+    "fmt": "bdd",
+    "levels": "bdd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "star",
+  "origin": "galley",
+  "einsum": "ij,ik,il->jkl",
+  "operands": [
+   "ij",
+   "ik",
+   "il"
+  ],
+  "output": "jkl",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(A[ij->ji]*B[ik->ki]*C)hbd",
+  "nodes": [
+   {
+    "operands": [
+     0
+    ],
+    "out_indices": "ji",
+    "contract": null,
+    "fmt": "hd",
+    "levels": "hd"
+   },
+   {
+    "operands": [
+     1
+    ],
+    "out_indices": "ki",
+    "contract": null,
+    "fmt": "hd",
+    "levels": "hd"
+   },
+   {
+    "operands": [
+     3,
+     4,
+     2
+    ],
+    "out_indices": "jkl",
+    "contract": "i",
+    "fmt": "hbd",
+    "levels": "hbd"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "star",
+  "origin": "galley",
+  "einsum": "ij,ik,il->jkl",
+  "operands": [
+   "ij",
+   "ik",
+   "il"
+  ],
+  "output": "jkl",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A[ij->ji]*B*C[il->li])hhb",
+  "nodes": [
+   {
+    "operands": [
+     0
+    ],
+    "out_indices": "ji",
+    "contract": null,
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     2
+    ],
+    "out_indices": "li",
+    "contract": null,
+    "fmt": "hb",
+    "levels": "hb"
+   },
+   {
+    "operands": [
+     3,
+     1,
+     4
+    ],
+    "out_indices": "jkl",
+    "contract": "i",
+    "fmt": "hhb",
+    "levels": "hhb"
+   }
+  ],
+  "transposes": 2,
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "sddmm",
+  "origin": "galley",
+  "einsum": "ij,ik,kj->ij",
+  "operands": [
+   "ij",
+   "ik",
+   "kj"
+  ],
+  "output": "ij",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.1,
+  "plan": "(A*B*C)bd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1,
+     2
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "bd",
+    "levels": "bd"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "sddmm",
+  "origin": "galley",
+  "einsum": "ij,ik,kj->ij",
+  "operands": [
+   "ij",
+   "ik",
+   "kj"
+  ],
+  "output": "ij",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.01,
+  "plan": "(A*B*C)hd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1,
+     2
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "hd",
+    "levels": "hd"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "sddmm",
+  "origin": "galley",
+  "einsum": "ij,ik,kj->ij",
+  "operands": [
+   "ij",
+   "ik",
+   "kj"
+  ],
+  "output": "ij",
+  "formats": [
+   "ds",
+   "ds",
+   "ds"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128
+  },
+  "planner": "galley",
+  "estimator": "galley-faq",
+  "cost": null,
+  "density": 0.001,
+  "plan": "(A*B*C)hb",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1,
+     2
+    ],
+    "out_indices": "ij",
+    "contract": "k",
+    "fmt": "hb",
+    "levels": "hb"
+   }
+  ],
+  "transposes": 0,
+  "config": "N128_d0.001",
+  "status": "ok"
+ }
+]

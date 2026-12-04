@@ -1,0 +1,614 @@
+[
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 5125120.0,
+  "density": 0.1,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N128_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 4408832.0,
+  "density": 0.01,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N128_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 128,
+   "j": 128,
+   "k": 128,
+   "l": 128
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 1130496.0,
+  "density": 0.001,
+  "plan": "((A*B)ss*C)ss",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "s",
+    "levels": "ss"
+   },
+   {
+    "operands": [
+     3,
+     2
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "s",
+    "levels": "ss"
+   }
+  ],
+  "config": "N128_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 256,
+   "j": 256,
+   "k": 256,
+   "l": 256
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 40442880.0,
+  "density": 0.1,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N256_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 256,
+   "j": 256,
+   "k": 256,
+   "l": 256
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 34744320.0,
+  "density": 0.01,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N256_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 256,
+   "j": 256,
+   "k": 256,
+   "l": 256
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 16067072.0,
+  "density": 0.001,
+  "plan": "((A*B)ss*C)dd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "s",
+    "levels": "ss"
+   },
+   {
+    "operands": [
+     3,
+     2
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N256_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 512,
+   "j": 512,
+   "k": 512,
+   "l": 512
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 321634304.0,
+  "density": 0.1,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N512_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 512,
+   "j": 512,
+   "k": 512,
+   "l": 512
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 275877888.0,
+  "density": 0.01,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N512_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 512,
+   "j": 512,
+   "k": 512,
+   "l": 512
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 225837056.0,
+  "density": 0.001,
+  "plan": "((A*B)ss*C)dd",
+  "nodes": [
+   {
+    "operands": [
+     0,
+     1
+    ],
+    "out_indices": "ik",
+    "contract": "j",
+    "fmt": "s",
+    "levels": "ss"
+   },
+   {
+    "operands": [
+     3,
+     2
+    ],
+    "out_indices": "il",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N512_d0.001",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 1024,
+   "j": 1024,
+   "k": 1024,
+   "l": 1024
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 2564628480.0,
+  "density": 0.1,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N1024_d0.1",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 1024,
+   "j": 1024,
+   "k": 1024,
+   "l": 1024
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 2198663168.0,
+  "density": 0.01,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N1024_d0.01",
+  "status": "ok"
+ },
+ {
+  "name": "SpMM-SpMM-ln",
+  "origin": "sparselnr",
+  "einsum": "ij,jk,kl->il",
+  "operands": [
+   "ij",
+   "jk",
+   "kl"
+  ],
+  "output": "il",
+  "formats": [
+   "ds",
+   "dd",
+   "dd"
+  ],
+  "dims": {
+   "i": 1024,
+   "j": 1024,
+   "k": 1024,
+   "l": 1024
+  },
+  "planner": "prisma-v1",
+  "estimator": "full-dc",
+  "cost": 2160160768.0,
+  "density": 0.001,
+  "plan": "(A*(B*C)dd)dd",
+  "nodes": [
+   {
+    "operands": [
+     1,
+     2
+    ],
+    "out_indices": "jl",
+    "contract": "k",
+    "fmt": "d",
+    "levels": "dd"
+   },
+   {
+    "operands": [
+     0,
+     3
+    ],
+    "out_indices": "il",
+    "contract": "j",
+    "fmt": "d",
+    "levels": "dd"
+   }
+  ],
+  "config": "N1024_d0.001",
+  "status": "ok"
+ }
+]

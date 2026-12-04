@@ -27,6 +27,12 @@ SHIPPED = {
 }
 # basket_id -> per-level output format (d/s); unlisted = all-dense.
 OUTPUT_FMT = {"ijk_kl_lm-ijm__dssdddd": "dsd"}
+# NOTE: SDDMM's sampled output is logically sparse (ds), but SparseAuto's
+# autoscheduler picks a dense-only schedule for it (reorder k outermost +
+# parallelize(k, Atomics)); forcing Format{Dense,Sparse} then yields the right
+# pattern but wrong values (append-ordered sparse output is incompatible with an
+# atomic scatter over the contraction). SparseAuto has no workspace primitive to
+# fix this, so its output stays dense here.
 
 
 def basket_id(einsum, fmt):

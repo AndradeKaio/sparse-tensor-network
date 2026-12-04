@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, sys, re, csv, json, argparse, subprocess
+import os, sys, re, csv, json, tempfile, argparse, subprocess
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,6 +57,24 @@ SPLNR_ROOT = os.path.dirname(SPLNR_BUILD)
 SPARSEAUTO_DIR = os.path.join(HERE, "sparseauto")
 SPARSEAUTO_SCHED = os.path.join(SPARSEAUTO_DIR, "sched.py")
 sys.path.insert(0, SPARSEAUTO_DIR)
+
+MEMWRAP = os.path.join(HERE, "memwrap.py")
+
+
+def _wrap(cmd):
+    """Prefix a command with memwrap so its peak RSS is reported on stderr."""
+    return [sys.executable, MEMWRAP, *cmd]
+
+
+def _mem_kb(stderr_text):
+    """Peak RSS in KB that memwrap printed on the child's stderr, or None."""
+    for ln in (stderr_text or "").splitlines():
+        if ln.startswith("__MEM_KB__"):
+            try:
+                return int(ln.split()[1])
+            except (IndexError, ValueError):
+                return None
+    return None
 import build_baskets as SA  # ensure_basket() + gen_configs (uses $SPARSEAUTO_FRAMEWORK)
 
 # Which (einsum, format) cells SparseAuto can run = those with a basket. Populated by a
@@ -154,19 +172,28 @@ def run_galley(datadir, einsum, N, th, reps, timeout=1800):
         os.remove(rbin)
     try:
         pr = subprocess.run(
-            [JULIA, f"--threads={th}", GALLEY, datadir, einsum, str(N), str(reps)],
+            _wrap([JULIA, f"--threads={th}", GALLEY, datadir, einsum, str(N), str(reps)]),
             stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             env=julia_env(th),
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return None, [], "timeout"
+        return None, [], "timeout", None, ""
     except FileNotFoundError:
-        return None, [], "nojulia"
-    ts = [v for v in (_f(x) for x in pr.stdout.split()) if v is not None]
+        return None, [], "nojulia", None, ""
+    ts = []
+    for ln in pr.stdout.splitlines():
+        if ln.startswith("GALLEY_MS"):
+            v = _f(ln.split()[-1])
+            if v is not None:
+                ts.append(v)
+    mem = _mem_kb(pr.stderr)
+    m = re.search(r"PLAN_MS\s+([\d.eE+-]+)", pr.stderr or "")   # galley optimizer time
+    plan_ms = m.group(1) if m else ""
     R = np.fromfile(rbin) if os.path.exists(rbin) else None
-    return R, ts, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}")
+    return R, ts, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), mem, plan_ms
 
 
 def run_taco(datadir, einsum, N, th, reps, timeout=1800):
@@ -177,7 +204,7 @@ def run_taco(datadir, einsum, N, th, reps, timeout=1800):
         os.remove(rbin)
     try:
         pr = subprocess.run(
-            [TACO, datadir, einsum, str(N), str(reps)],
+            _wrap([TACO, datadir, einsum, str(N), str(reps)]),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -185,9 +212,9 @@ def run_taco(datadir, einsum, N, th, reps, timeout=1800):
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return None, [], "timeout"
+        return None, [], "timeout", None
     except FileNotFoundError:
-        return None, [], "notaco"
+        return None, [], "notaco", None
     triples = []
     for ln in pr.stdout.splitlines():
         nums = [v for v in (_f(x) for x in ln.split()) if v is not None]
@@ -196,7 +223,7 @@ def run_taco(datadir, einsum, N, th, reps, timeout=1800):
         elif len(nums) == 1:
             triples.append((0.0, nums[0], nums[0]))
     R = np.fromfile(rbin) if os.path.exists(rbin) else None
-    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}")
+    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), _mem_kb(pr.stderr)
 
 
 def sparseauto_env(th):
@@ -226,6 +253,7 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
                 [],
                 st,
                 "",
+                None,
             )  # no basket (enum_timeout / *_rc1 / shipped-missing)
         try:  # artifact scheduler+emitter -> .cpp (PICK_MS on stderr = optimizer time)
             sp = subprocess.run(
@@ -246,9 +274,9 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
                 timeout=300,
             )
         except Exception:
-            return None, [], "noschedule", ""
+            return None, [], "noschedule", "", None
         if not sp.stdout.strip():
-            return None, [], "unsupported", ""
+            return None, [], "unsupported", "", None
         m = re.search(r"PICK_MS\s+([\d.]+)", sp.stderr)
         if m:
             with open(plan_path, "w") as f:
@@ -258,18 +286,18 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
         try:
             ok, err = _splnr_compile(cpp_path, bin_path)
         except subprocess.TimeoutExpired:
-            return None, [], "buildtimeout", ""
+            return None, [], "buildtimeout", "", None
         if not ok:
             with open(os.path.join(datadir, f"sa_{variant}.build.err"), "w") as f:
                 f.write(err)
-            return None, [], "buildfail", ""
+            return None, [], "buildfail", "", None
     plan_ms = open(plan_path).read().strip() if os.path.exists(plan_path) else ""
     rbin = os.path.join(datadir, "R_sparselnr.bin")
     if os.path.exists(rbin):
         os.remove(rbin)
     try:
         pr = subprocess.run(
-            [bin_path, datadir, str(reps)],
+            _wrap([bin_path, datadir, str(reps)]),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -277,9 +305,9 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return None, [], "timeout", plan_ms
+        return None, [], "timeout", plan_ms, None
     except FileNotFoundError:
-        return None, [], "nosparseauto", plan_ms
+        return None, [], "nosparseauto", plan_ms, None
     triples = []
     for ln in pr.stdout.splitlines():
         nums = [v for v in (_f(x) for x in ln.split()) if v is not None]
@@ -288,7 +316,7 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
         elif len(nums) == 1:
             triples.append((0.0, nums[0], nums[0]))
     R = np.fromfile(rbin) if os.path.exists(rbin) else None
-    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), plan_ms
+    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), plan_ms, _mem_kb(pr.stderr)
 
 
 def oracle_of(e, dense):
@@ -300,8 +328,9 @@ def read_exprs(path):
     for line in open(path):
         if line.startswith("#") or not line.strip():
             continue
-        einsum, fmt = next(csv.reader([line]))[:2]
-        einsum, fmt = einsum.strip(), fmt.strip()
+        fields = next(csv.reader([line]))
+        einsum, fmt = fields[0].strip(), fields[1].strip()
+        name = fields[3].strip() if len(fields) > 3 and fields[3].strip() else _slug(einsum, fmt)
         ops = einsum.split("->")[0].split(",")
         perlevel = (
             fmt.split(",")
@@ -315,6 +344,7 @@ def read_exprs(path):
         out.append(
             {
                 "slug": _slug(einsum, ",".join(perlevel)),
+                "name": name,
                 "einsum": einsum,
                 "operands": ops,
                 "output": einsum.split("->")[1].strip(),
@@ -333,7 +363,7 @@ def run_prisma_one(datadir, einsum, N, th, reps, extra_env, timeout=1800):
     e.update(extra_env)
     try:
         pr = subprocess.run(
-            [RUN, datadir, einsum, str(N), str(reps)],
+            _wrap([RUN, datadir, einsum, str(N), str(reps)]),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -341,7 +371,7 @@ def run_prisma_one(datadir, einsum, N, th, reps, extra_env, timeout=1800):
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return None, [], "timeout", "", "", None
+        return None, [], "timeout", "", "", None, None
     # Uniform rule: compute = total - symbolic.
     triples = []
     for ln in pr.stdout.splitlines():
@@ -360,7 +390,7 @@ def run_prisma_one(datadir, einsum, N, th, reps, extra_env, timeout=1800):
         if "cost=" in ln:
             cost = _f(ln.split("cost=", 1)[1].split(",", 1)[0])
     st = "ok" if pr.returncode == 0 else f"rc{pr.returncode}"
-    return R, triples, st, summary, plan_ms, cost
+    return R, triples, st, summary, plan_ms, cost, _mem_kb(pr.stderr)
 
 
 def dims_str(e, N):
@@ -396,8 +426,14 @@ def main():
         default=1800,
         help="per-cell wall-clock budget (s) for every contender",
     )
+    ap.add_argument("--expr-file", default=os.path.join(HERE, "expressions.csv"),
+                    help="expressions CSV to run (default: the full sweep set)")
     ap.add_argument("--out", default=os.path.join(HERE, "results.csv"))
-    ap.add_argument("--datadir", default=os.path.join(HERE, "temp"))
+    # scratch (generated inputs, per-cell kernels, R_*.bin) lives in the OS temp dir,
+    # never under the repo -- override with --datadir if you want it elsewhere.
+    ap.add_argument(
+        "--datadir", default=os.path.join(tempfile.gettempdir(), "prisma-bench-einsum")
+    )
     ap.add_argument(
         "--save-plans",
         action="store_true",
@@ -413,7 +449,7 @@ def main():
     est_env = {"ESTIMATOR": "cohen"} if a.estimator == "cohen" else {}
     est_label = "cohen" if a.estimator == "cohen" else "full-dc"
     check = a.check.lower() in ("1", "true", "yes")
-    exprs = read_exprs(os.path.join(HERE, "expressions.csv"))
+    exprs = read_exprs(a.expr_file)
 
     # plan JSONs (next to results.csv), only with --save-plans: one entry per new
     # config, appended so prisma & galley plans can be diffed. taco/sparselnr have
@@ -444,6 +480,7 @@ def main():
         [
             "run",
             "compiler",
+            "name",
             "estimator",
             "expression",
             "format",
@@ -455,6 +492,8 @@ def main():
             "symbolic",
             "compute",
             "total",
+            "status",
+            "peak_rss_mb",
         ]
     )
 
@@ -490,12 +529,10 @@ def main():
                             continue  # skipped (e.g. sparseauto, no schedule) -> no row
                         prog.start_run(m, th)
                         if m == "galley":
-                            R, ts, st = run_galley(
+                            R, ts, st, mem, plan_ms = run_galley(
                                 dd, e["einsum"], N, th, a.reps, a.timeout
                             )
                             pstr = "galley"
-                            # TODO: measure galleys plan timing
-                            plan_ms = ""  # galley plans internally; not measured here
                             triples = [(0.0, t, t) for t in ts]  # no symbolic phase
                             # capture galley's physical plan once per config
                             gkey = (e["slug"], f"N{N}_d{d}", "galley-faq")
@@ -528,19 +565,19 @@ def main():
                                             flush=True,
                                         )
                         elif m == "taco":
-                            R, triples, st = run_taco(
+                            R, triples, st, mem = run_taco(
                                 dd, e["einsum"], N, th, a.reps, a.timeout
                             )
                             pstr = "taco"
                             plan_ms = ""
                         elif m == "sparseauto":
                             fmt = ",".join(e["formats"])
-                            R, triples, st, plan_ms = run_sparseauto(
+                            R, triples, st, plan_ms, mem = run_sparseauto(
                                 dd, e["einsum"], fmt, N, th, a.reps, a.timeout
                             )
                             pstr = "sparseauto"  # plan_ms = SparseAuto optimizer time
                         else:
-                            R, triples, st, pstr, plan_ms, pcost = run_prisma_one(
+                            R, triples, st, pstr, plan_ms, pcost, mem = run_prisma_one(
                                 dd,
                                 e["einsum"],
                                 N,
@@ -607,9 +644,13 @@ def main():
                             est = "taco"
                         elif m == "sparseauto":
                             est = "sparseauto"  # no nnz estimator; its own autoscheduler
-                        row = [m, est, e["einsum"], ",".join(e["formats"]), th, d, dims]
+                        # explicit status column; every cell gets a row even on failure
+                        status = tag.lower() if tag is not None else "ok"
+                        mem_mb = round(mem / 1024.0, 1) if mem else ""
+                        row = [m, e["name"], est, e["einsum"],
+                               ",".join(e["formats"]), th, d, dims]
                         if tag is not None:
-                            w.writerow([0] + row + [pstr, plan_ms, tag, tag, tag])
+                            w.writerow([0] + row + [pstr, plan_ms, "", "", "", status, mem_mb])
                         else:
                             for ridx, (sy, co, to) in enumerate(triples):
                                 w.writerow(
@@ -621,6 +662,8 @@ def main():
                                         f"{sy:.4f}",
                                         f"{co:.4f}",
                                         f"{to:.4f}",
+                                        status,
+                                        mem_mb,
                                     ]
                                 )
                         f.flush()

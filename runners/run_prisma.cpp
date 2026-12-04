@@ -8,6 +8,7 @@
 #include "codegen/library.hpp"
 #include "codegen/loop_gen.hpp"
 #include "io/loader.hpp"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/OpenMP/OpenMPDialect.h"
 #include "mlir/ExecutionEngine/ExecutionEngine.h"
 #include "mlir/ExecutionEngine/OptUtils.h"
@@ -19,6 +20,7 @@
 #include "mlir/Target/LLVMIR/Dialect/Builtin/BuiltinToLLVMIRTranslation.h"
 #include "mlir/Target/LLVMIR/Dialect/LLVMIR/LLVMToLLVMIRTranslation.h"
 #include "mlir/Target/LLVMIR/Dialect/OpenMP/OpenMPToLLVMIRTranslation.h"
+#include "mlir/Target/LLVMIR/Export.h"
 #include "plan/estimator/cohen_opt.hpp"
 #include "plan/estimator/dcstats.hpp"
 #include "plan/plan.hpp"
@@ -28,7 +30,14 @@
 #include "llvm/ExecutionEngine/JITSymbol.h"
 #include "llvm/ExecutionEngine/Orc/Core.h"
 #include "llvm/ExecutionEngine/Orc/Shared/ExecutorAddress.h"
+#include "llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
+#include "llvm/Support/CodeGen.h"
 #include "llvm/Support/TargetSelect.h"
+#include "llvm/Support/raw_ostream.h"
+#include "llvm/Target/TargetMachine.h"
+#include <dlfcn.h>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -43,8 +52,14 @@ using namespace prisma;
 // the count, 1 = serial). canonicalize drops the empty alloca_scope that
 // convert-scf-to-openmp wraps the body in; llvm-request-c-wrappers must precede
 // func lowering.
+// canonicalize/cse/LICM run on the scf form (before scf->openmp/cf lowering)
+// so the loops still carry structure: this hoists loop-invariant input loads
+// and partial products out of the inner loop and folds redundant index math,
+// which is what lets the LLVM backend vectorize/unroll the dense inner loops.
 static const char *kPipe =
-    "func.func(convert-linalg-to-loops),convert-scf-to-openmp,canonicalize,"
+    "canonicalize,cse,func.func(convert-linalg-to-loops),"
+    "func.func(loop-invariant-code-motion),canonicalize,cse,"
+    "convert-scf-to-openmp,canonicalize,"
     "func.func(llvm-request-c-wrappers),expand-strided-metadata,"
     "finalize-memref-to-llvm,convert-scf-to-cf,convert-arith-to-llvm,"
     "convert-cf-to-llvm,convert-openmp-to-llvm,convert-func-to-llvm,"
@@ -52,7 +67,9 @@ static const char *kPipe =
 // PRISMA_SERIAL: no-OpenMP pipeline + no libomp, for sandboxes whose aarch64
 // JIT faults on the OpenMP runtime. Forces serial execution.
 static const char *kPipeSerial =
-    "func.func(convert-linalg-to-loops),convert-scf-to-cf,convert-arith-to-"
+    "canonicalize,cse,func.func(convert-linalg-to-loops),"
+    "func.func(loop-invariant-code-motion),canonicalize,cse,"
+    "convert-scf-to-cf,convert-arith-to-"
     "llvm,"
     "expand-strided-metadata,finalize-memref-to-llvm,convert-cf-to-llvm,"
     "func.func(llvm-request-c-wrappers),convert-func-to-llvm,"
@@ -339,16 +356,113 @@ int main(int argc, char **argv) {
       fprintf(stderr, "pipeline\n");
       exit(1);
     }
+    // Re-apply llvm.noalias on the *lowered* llvm.func pointer arguments. The
+    // noalias we set on the memref arguments in loop_gen is dropped by
+    // finalize-memref-to-llvm (the descriptor is flattened into scalar pointer
+    // args that don't inherit it), so without this the final LLVM IR has no
+    // noalias and the loop-access analysis bails ("cannot identify array
+    // bounds"), leaving dense inner loops scalar. Sound here: each tensor is a
+    // distinct allocation accessed through its own aligned pointer, and the
+    // duplicated allocated pointer is never dereferenced (operands are never
+    // freed). Skipped under NO_NOALIAS to match loop_gen's ablation switch.
+    if (!getenv("NO_NOALIAS")) {
+      mod.walk([](mlir::LLVM::LLVMFuncOp f) {
+        if (f.isExternal()) return;
+        auto unit = mlir::UnitAttr::get(f.getContext());
+        for (unsigned i = 0, n = f.getNumArguments(); i < n; ++i)
+          if (mlir::isa<mlir::LLVM::LLVMPointerType>(f.getArgument(i).getType()))
+            f.setArgAttr(i, mlir::LLVM::LLVMDialect::getNoAliasAttrName(), unit);
+      });
+    }
     if (getenv("DUMP_MLIR")) {
       fprintf(stderr, "\n===== prisma MLIR (lowered to LLVM dialect) =====\n");
       mod.print(llvm::errs());
       if (getenv("DUMP_MLIR_EXIT")) exit(0);
     }
+    // PRISMA_AOT: compile the very same lowered module ahead-of-time with an
+    // external compiler (clang -O3 -march=native by default -- TACO's exact
+    // toolchain) into a shared object, then dlopen it, instead of the in-process
+    // MLIR JIT. This isolates "is the residual gap the JIT's codegen or prisma's
+    // emitted code?": if AOT matches TACO, the JIT pipeline is the culprit; if it
+    // is still behind, the generated kernel is. Everything downstream (input
+    // binding, timing, oracle check) is shared with the JIT path.
+    if (getenv("PRISMA_AOT")) {
+      static llvm::LLVMContext aotCtx;
+      auto llmod = mlir::translateModuleToLLVMIR(mod, aotCtx);
+      if (!llmod) {
+        fprintf(stderr, "aot: translate to LLVM IR failed\n");
+        exit(1);
+      }
+      std::string dir = getenv("PRISMA_AOT_DIR") ? getenv("PRISMA_AOT_DIR")
+                                                 : std::string("/tmp");
+      std::string ll = dir + "/prisma_aot.ll";
+      std::string so = dir + "/prisma_aot.so";
+      {
+        std::error_code ec;
+        llvm::raw_fd_ostream os(ll, ec);
+        if (ec) {
+          fprintf(stderr, "aot: cannot write %s: %s\n", ll.c_str(),
+                  ec.message().c_str());
+          exit(1);
+        }
+        llmod->print(os, nullptr);
+      }
+      // Serial kernels need omp_get_thread_num/max_threads stubs (the JIT path
+      // registers them in-process); OpenMP kernels link the real libomp instead.
+      std::string extra;
+      if (serialJit) {
+        std::string stub = dir + "/prisma_aot_stub.c";
+        FILE *f = fopen(stub.c_str(), "w");
+        fputs("int omp_get_thread_num(void){return 0;}\n"
+              "int omp_get_max_threads(void){return 1;}\n",
+              f);
+        fclose(f);
+        extra = stub;
+      } else {
+        extra = ompPath; // link the real OpenMP runtime
+      }
+      const char *cc = getenv("PRISMA_AOT_CC");
+      const char *fl = getenv("PRISMA_AOT_FLAGS");
+      std::string cmd = std::string(cc ? cc : "clang-21") + " " +
+                        std::string(fl ? fl : "-O3 -march=native") +
+                        " -fPIC -shared " + ll + " " + extra + " -o " + so;
+      fprintf(stderr, "[rp] AOT compile: %s\n", cmd.c_str());
+      if (system(cmd.c_str()) != 0) {
+        fprintf(stderr, "aot: external compile failed\n");
+        exit(1);
+      }
+      void *h = dlopen(so.c_str(), RTLD_NOW | RTLD_GLOBAL);
+      if (!h) {
+        fprintf(stderr, "aot: dlopen failed: %s\n", dlerror());
+        exit(1);
+      }
+      void *sym = dlsym(h, "_mlir_ciface_plan");
+      if (!sym) {
+        fprintf(stderr, "aot: dlsym _mlir_ciface_plan failed\n");
+        exit(1);
+      }
+      return reinterpret_cast<Fn>(sym); // h intentionally leaked (process exits)
+    }
     mlir::ExecutionEngineOptions opts;
+    // Build a TargetMachine for the host so the LLVM optimizer sees the real
+    // CPU's features (NEON/AVX) and scheduling model. With a null target machine
+    // the transformer runs with a no-op TargetTransformInfo and never vectorizes
+    // or tunes for the host; -O3 then matches what clang -O3 -march=native gives
+    // TACO's generated kernels. tm must outlive create() (used by the transformer
+    // during JIT compilation), so it is declared in the enclosing scope below.
+    static std::unique_ptr<llvm::TargetMachine> tm = [] {
+      if (auto tmbOr = llvm::orc::JITTargetMachineBuilder::detectHost())
+        if (auto tmOr = tmbOr->createTargetMachine())
+          return std::move(*tmOr);
+      return std::unique_ptr<llvm::TargetMachine>{};
+    }();
     // transformer is a non-owning function_ref; keep the std::function alive
     // through create() (a dangling temporary faults the aarch64 JIT under PAC).
-    auto transformer = mlir::makeOptimizingTransformer(2, 0, nullptr);
+    auto transformer = mlir::makeOptimizingTransformer(/*optLevel=*/3,
+                                                       /*sizeLevel=*/0, tm.get());
     opts.transformer = transformer;
+    if (tm)
+      opts.jitCodeGenOptLevel = llvm::CodeGenOptLevel::Aggressive;
     llvm::SmallVector<llvm::StringRef> libs{ompPath};
     if (!serialJit)
       opts.sharedLibPaths = libs;

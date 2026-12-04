@@ -130,17 +130,29 @@ int main(int argc, char** argv){{
   A.compile(stmt);
   A.assemble();
 {execute_warm}
-  {{ std::ofstream of(dir+"/R_sparselnr.bin", std::ios::binary);
-     of.write((const char*)A.getTacoTensorT()->vals, (size_t){osz}*8); }}
+{dump}
   for (int r=0;r<K;++r){{
 {reissue}
-    double t0=now_ms();
-{execute}
-    double dt=now_ms()-t0;
-    std::printf("%.4f %.4f %.4f\n", 0.0, dt, dt);  // dense out: symbolic 0
+    double ta=now_ms();
+    A.assemble();                       // symbolic: build output index structure
+    double tsym=now_ms()-ta;
+    double tc=now_ms();
+{execute}                               // numeric: fill values
+    double tcom=now_ms()-tc;
+    std::printf("%.4f %.4f %.4f\n", tsym, tcom, tsym+tcom);
   }}
 }}
 """
+
+# result dump for the oracle check: a sparse output is densified into Ad first,
+# since the oracle reads R_sparselnr.bin as a dense N^k array of doubles.
+_DUMP_DENSE = r'''  {{ std::ofstream of(dir+"/R_sparselnr.bin", std::ios::binary);
+     of.write((const char*)A.getTacoTensorT()->vals, (size_t){osz}*8); }}'''
+_DUMP_SPARSE = r'''  Tensor<double> Ad("Ad", {{{outdims}}}, Format{{{densefmt}}});
+  Ad({outvars}) = A({outvars});
+  Ad.evaluate();
+  {{ std::ofstream of(dir+"/R_sparselnr.bin", std::ios::binary);
+     of.write((const char*)Ad.getTacoTensorT()->vals, (size_t){osz}*8); }}'''
 
 
 LAST_PICK_MS = 0.0  # time of the last schedule selection (the SparseAuto optimizer)
@@ -171,13 +183,29 @@ def gen_cpp(einsum, fmt, datadir, N, nthreads=1):
         "    " + ln.strip() for ln in block.splitlines() if _ASSIGN.match(ln)
     )
     ind = lambda s: "    " + s.strip().replace("\n", "\n    ")
+
+    # output storage format: Dense per mode by default, Sparse where the config
+    # asks for it (gen_configs.OUTPUT_FMT, keyed by basket id). A sparse output is
+    # densified before the result dump so the oracle still reads a dense N^k array.
+    bid = gen_configs.basket_id(einsum, fmt)
+    out_levels = gen_configs.OUTPUT_FMT.get(bid, "d" * len(out))
+    outfmt = ", ".join("Sparse" if lv == "s" else "Dense" for lv in out_levels)
+    outdims = ", ".join(str(N) for _ in out)
+    osz = N ** len(out)
+    if "s" in out_levels:
+        dump = _DUMP_SPARSE.format(outdims=outdims, osz=osz,
+                                   densefmt=", ".join("Dense" for _ in out),
+                                   outvars=", ".join(out))
+    else:
+        dump = _DUMP_DENSE.format(osz=osz)
+
     return _TMPL.format(
         ivdecl=", ".join(f'{ch}("{ch}")' for ch in idxs),
         loads=loads,
-        outdims=", ".join(str(N) for _ in out),
-        outfmt=", ".join("Dense" for _ in out),
+        outdims=outdims,
+        outfmt=outfmt,
         block=block,
-        osz=N ** len(out),
+        dump=dump,
         execute_warm="  " + execute.strip().replace("\n", "\n  "),
         reissue=reissue,
         execute=ind(execute),

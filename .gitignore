@@ -246,3 +246,17 @@ Temporary Items
 
 # End of https://www.toptal.com/developers/gitignore/api/macos
 
+
+# ---- prisma-bench scratch (never committed; now lives in the OS temp dir) ----
+temp/
+results/
+build/
+*.mtx
+*.tns
+*.bin
+R_*.bin
+sparseauto_schedules/framework/temporary_json/
+sparseauto_schedules/framework/test_configs/
+# generated baskets (basket_id contains "__"); the 8 shipped testN_*.json stay tracked
+sparseauto_schedules/framework/test_schedules/*__*.json
+*.json
