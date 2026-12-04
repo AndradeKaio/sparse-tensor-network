@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # TODO: replace this script to the `artifact.py`
 set -euo pipefail
-cd "$(dirname "$0")/../prisma-bench/einsum" 2>/dev/null || cd /opt/prisma-bench/einsum
+cd "$(dirname "$0")/../prisma-bench" 2>/dev/null || cd /opt/prisma-bench
 
 SIZES="${SIZES:-128,256,512}"
 DENS="${DENS:-0.1,0.01,0.001}"

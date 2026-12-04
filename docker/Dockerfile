@@ -42,21 +42,21 @@ RUN wget -qO /tmp/julia.tgz \
  && ln -s /opt/julia-${JULIA_VERSION}/bin/julia /usr/local/bin/julia \
  && julia -e 'using Pkg; Pkg.add(["Finch","Galley"]); using Finch, Galley'
 
+# Build prisma
 COPY prisma /opt/prisma
 COPY prisma-bench /opt/prisma-bench
-COPY docker/build_prisma.sh docker/build_taco.sh docker/build_sparselnr.sh docker/run.sh /opt/
+COPY prisma-bench/docker/build_prisma.sh prisma-bench/docker/build_taco.sh prisma-bench/docker/run.sh /opt/
 
 # Build contenders
-RUN bash /opt/build_prisma.sh /opt/prisma /opt/prisma-bench /opt/prisma-bench/einsum/build \
- && bash /opt/build_taco.sh /opt/taco /opt/prisma-bench /opt/prisma-bench/einsum/build \
- && bash /opt/build_sparselnr.sh /opt/SparseLNR /opt/prisma-bench /opt/prisma-bench/einsum/build
+RUN bash /opt/build_prisma.sh /opt/prisma /opt/prisma-bench /opt/prisma-bench/build \
+ && bash /opt/build_taco.sh /opt/taco /opt/prisma-bench /opt/prisma-bench/build
 
-ENV RUN_PRISMA=/opt/prisma-bench/einsum/build/einsum_run_prisma \
-    RUN_TACO=/opt/prisma-bench/einsum/build/taco_runner \
+ENV RUN_PRISMA=/opt/prisma-bench/build/einsum_run_prisma \
+    RUN_TACO=/opt/prisma-bench/build/taco_runner \
     SPARSEAUTO_LIB=/opt/SparseLNR/build/lib \
     SPARSEAUTO_FRAMEWORK=/opt/tensor-schedules \
     LLVM_LIB=/usr/lib/llvm-21/lib \
     LIBOMP_PATH=/usr/lib/x86_64-linux-gnu/libomp.so.5 \
     OUT_DIR=/out
-WORKDIR /opt/prisma-bench/einsum
+WORKDIR /opt/prisma-bench
 ENTRYPOINT ["bash", "/opt/run.sh"]

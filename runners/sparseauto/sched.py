@@ -15,7 +15,7 @@ import os, sys, re, glob, contextlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_FRAMEWORK = os.path.join(
-    os.path.dirname(HERE), "sparseauto_schedules", "framework"
+    HERE, "sparseauto_schedules", "framework"
 )
 FRAMEWORK = os.environ.get("SPARSEAUTO_FRAMEWORK", DEFAULT_FRAMEWORK)
 # gen_configs (this dir) + src.* (the framework) are imported inside the functions that

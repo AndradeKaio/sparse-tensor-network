@@ -17,7 +17,7 @@ import gen_configs as G
 
 # Default to the vendored framework for local runs; Docker sets SPARSEAUTO_FRAMEWORK.
 DEFAULT_FRAMEWORK = os.path.join(
-    os.path.dirname(HERE), "sparseauto_schedules", "framework"
+    HERE, "sparseauto_schedules", "framework"
 )
 
 

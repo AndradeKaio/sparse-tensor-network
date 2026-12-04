@@ -3,7 +3,7 @@ set -euo pipefail
 
 PRISMA="${1:-/opt/prisma}"
 BENCH="${2:-/opt/prisma-bench}"
-OUT="${3:-$BENCH/einsum/build}"
+OUT="${3:-$BENCH/build}"
 LLVM_VER="${LLVM_VER:-21}"
 LLVM_CONFIG="${LLVM_CONFIG:-llvm-config-$LLVM_VER}"
 LLVM_LIB="$($LLVM_CONFIG --libdir)"
@@ -32,7 +32,7 @@ for s in $SRCS; do
 done
 
 echo "  CC run_prisma.cpp"
-g++ $CXXFLAGS -I"$BENCH" -c "$BENCH/einsum/run_prisma.cpp" -o "$OUT/run_prisma.o"
+g++ $CXXFLAGS -I"$BENCH" -c "$BENCH/runners/run_prisma.cpp" -o "$OUT/run_prisma.o"
 
 echo "  LD einsum_run_prisma"
 # -rdynamic exports the sb_* runtime symbols so the JIT can resolve them.

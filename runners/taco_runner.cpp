@@ -1,5 +1,4 @@
-#include "../common/load_csr.hpp"
-#include "../common/load_mtx_tns.hpp"
+#include "../common/loader.hpp"
 #include "taco.h"
 #include <chrono>
 #include <cstdio>
@@ -64,7 +63,7 @@ int main(int argc, char **argv) {
   std::vector<Tensor<double>> T;
   T.reserve(nops);
   for (int t = 0; t < nops; ++t) {
-    pbm::Matrix m = mtxtns::read(dir + "/op" + std::to_string(t));
+    mtxtns::GenericTensor m = mtxtns::read(dir + "/op" + std::to_string(t));
     const std::string &ix = operands[t];
     int nd = (int)ix.size();
     std::vector<int> dims(nd);

@@ -3,13 +3,56 @@ import os, sys, re, csv, json, tempfile, argparse, subprocess
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BENCH = os.path.dirname(HERE)  # prisma-bench root
+BENCH = HERE
 sys.path.insert(0, BENCH)
 sys.path.insert(0, os.path.join(HERE, "plans"))
 from common import mtx_tns as mt
-from common.progress import SweepProgress
 from prisma_parse import parse_summary as _prisma_parse
 from galley_parse import parse_physical_plan as _galley_parse, render as _galley_render
+
+
+class StatusTable:
+    """Live, aligned status table for the sweep: one row per completed run."""
+
+    COLS = [  # (header, width, align)
+        ("name", 16, "<"),
+        ("expression", 22, "<"),
+        ("runner", 21, "<"),
+        ("N", 6, ">"),
+        ("density", 9, ">"),
+        ("threads", 7, ">"),
+        ("time(ms)", 10, ">"),
+        ("mem(MB)", 8, ">"),
+        ("status", 12, "<"),
+        ("run", 9, ">"),
+    ]
+
+    def __init__(self, total=0, enabled=True):
+        self.total = total
+        self.enabled = enabled
+        self.n = 0
+
+    def _fmt(self, vals):
+        return "  ".join(f"{str(v):{a}{w}}" for v, (_, w, a) in zip(vals, self.COLS))
+
+    def header(self):
+        if not self.enabled:
+            return
+        head = self._fmt([h for h, _, _ in self.COLS])
+        print(head)
+        print("-" * len(head), flush=True)
+
+    def row(self, name, expr, runner, N, density, threads, time_ms, mem_mb, status):
+        self.n += 1
+        if not self.enabled:
+            return
+        t = f"{time_ms:.4f}" if time_ms == time_ms else "-"  # nan -> "-"
+        m = mem_mb if mem_mb not in (None, "") else "-"
+        run = f"{self.n}/{self.total}" if self.total else str(self.n)
+        print(
+            self._fmt([name, expr, runner, N, density, threads, t, m, status, run]),
+            flush=True,
+        )
 
 
 def _plan_entry(e, N, d, planner, estimator, cost, plan_str, nodes, status="ok"):
@@ -48,13 +91,13 @@ def _load_store(path):
 
 RUN = os.environ.get("RUN_PRISMA", os.path.join(HERE, "build", "einsum_run_prisma"))
 LLVM_LIB = os.environ.get("LLVM_LIB", "/usr/lib/llvm-21/lib")
-GALLEY = os.environ.get("RUN_GALLEY", os.path.join(HERE, "galley_bench.jl"))
+GALLEY = os.environ.get("RUN_GALLEY", os.path.join(HERE, "runners", "galley_bench.jl"))
 JULIA = os.environ.get("JULIA", "julia")
 TACO = os.environ.get("RUN_TACO", os.path.join(HERE, "build", "taco_runner"))
 SPARSEAUTO_LIB = os.environ.get("SPARSEAUTO_LIB", "/tmp/SparseLNR/build/lib")
 SPLNR_BUILD = os.path.dirname(SPARSEAUTO_LIB)
 SPLNR_ROOT = os.path.dirname(SPLNR_BUILD)
-SPARSEAUTO_DIR = os.path.join(HERE, "sparseauto")
+SPARSEAUTO_DIR = os.path.join(HERE, "runners", "sparseauto")
 SPARSEAUTO_SCHED = os.path.join(SPARSEAUTO_DIR, "sched.py")
 sys.path.insert(0, SPARSEAUTO_DIR)
 
@@ -75,6 +118,8 @@ def _mem_kb(stderr_text):
             except (IndexError, ValueError):
                 return None
     return None
+
+
 import build_baskets as SA  # ensure_basket() + gen_configs (uses $SPARSEAUTO_FRAMEWORK)
 
 # Which (einsum, format) cells SparseAuto can run = those with a basket. Populated by a
@@ -172,7 +217,9 @@ def run_galley(datadir, einsum, N, th, reps, timeout=1800):
         os.remove(rbin)
     try:
         pr = subprocess.run(
-            _wrap([JULIA, f"--threads={th}", GALLEY, datadir, einsum, str(N), str(reps)]),
+            _wrap(
+                [JULIA, f"--threads={th}", GALLEY, datadir, einsum, str(N), str(reps)]
+            ),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -190,7 +237,7 @@ def run_galley(datadir, einsum, N, th, reps, timeout=1800):
             if v is not None:
                 ts.append(v)
     mem = _mem_kb(pr.stderr)
-    m = re.search(r"PLAN_MS\s+([\d.eE+-]+)", pr.stderr or "")   # galley optimizer time
+    m = re.search(r"PLAN_MS\s+([\d.eE+-]+)", pr.stderr or "")  # galley optimizer time
     plan_ms = m.group(1) if m else ""
     R = np.fromfile(rbin) if os.path.exists(rbin) else None
     return R, ts, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), mem, plan_ms
@@ -223,7 +270,12 @@ def run_taco(datadir, einsum, N, th, reps, timeout=1800):
         elif len(nums) == 1:
             triples.append((0.0, nums[0], nums[0]))
     R = np.fromfile(rbin) if os.path.exists(rbin) else None
-    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), _mem_kb(pr.stderr)
+    return (
+        R,
+        triples,
+        ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"),
+        _mem_kb(pr.stderr),
+    )
 
 
 def sparseauto_env(th):
@@ -316,7 +368,13 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
         elif len(nums) == 1:
             triples.append((0.0, nums[0], nums[0]))
     R = np.fromfile(rbin) if os.path.exists(rbin) else None
-    return R, triples, ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"), plan_ms, _mem_kb(pr.stderr)
+    return (
+        R,
+        triples,
+        ("ok" if pr.returncode == 0 else f"rc{pr.returncode}"),
+        plan_ms,
+        _mem_kb(pr.stderr),
+    )
 
 
 def oracle_of(e, dense):
@@ -330,7 +388,11 @@ def read_exprs(path):
             continue
         fields = next(csv.reader([line]))
         einsum, fmt = fields[0].strip(), fields[1].strip()
-        name = fields[3].strip() if len(fields) > 3 and fields[3].strip() else _slug(einsum, fmt)
+        name = (
+            fields[3].strip()
+            if len(fields) > 3 and fields[3].strip()
+            else _slug(einsum, fmt)
+        )
         ops = einsum.split("->")[0].split(",")
         perlevel = (
             fmt.split(",")
@@ -412,7 +474,7 @@ def main():
     ap.add_argument(
         "--no-progress",
         action="store_true",
-        help="disable the live tqdm progress bars (force the plain scrolling log).",
+        help="print the CSV only; suppress the live status table.",
     )
     ap.add_argument(
         "--estimator",
@@ -426,8 +488,11 @@ def main():
         default=1800,
         help="per-cell wall-clock budget (s) for every contender",
     )
-    ap.add_argument("--expr-file", default=os.path.join(HERE, "expressions.csv"),
-                    help="expressions CSV to run (default: the full sweep set)")
+    ap.add_argument(
+        "--expr-file",
+        default=os.path.join(HERE, "expressions.csv"),
+        help="expressions CSV to run (default: the full sweep set)",
+    )
     ap.add_argument("--out", default=os.path.join(HERE, "results.csv"))
     # scratch (generated inputs, per-cell kernels, R_*.bin) lives in the OS temp dir,
     # never under the repo -- override with --datadir if you want it elsewhere.
@@ -503,15 +568,9 @@ def main():
     def will_run(e, m):
         return True
 
-    prog = SweepProgress(
-        exprs=exprs,
-        sizes=NS,
-        dens=DS,
-        modes=modes,
-        threads=THS,
-        will_run=will_run,
-        enabled=not a.no_progress,
-    )
+    total = len(exprs) * len(NS) * len(DS) * len(modes) * len(THS)
+    table = StatusTable(total=total, enabled=not a.no_progress)
+    table.header()
 
     for e in exprs:
         for N in NS:
@@ -519,15 +578,12 @@ def main():
             for d in DS:
                 dd = os.path.join(a.datadir, f"{e['slug']}_N{N}_d{d}")
                 os.makedirs(dd, exist_ok=True)
-                prog.cell(e, N, d)
-                prog.note(f"  gen inputs: {e['slug']} N{N} d{d}")
                 dense = gen_inputs(dd, e, N, d)
                 ref = oracle_of(e, dense) if check else None
                 for m in modes:
                     for th in THS:
                         if not will_run(e, m):
                             continue  # skipped (e.g. sparseauto, no schedule) -> no row
-                        prog.start_run(m, th)
                         if m == "galley":
                             R, ts, st, mem, plan_ms = run_galley(
                                 dd, e["einsum"], N, th, a.reps, a.timeout
@@ -643,14 +699,26 @@ def main():
                         elif m == "taco":
                             est = "taco"
                         elif m == "sparseauto":
-                            est = "sparseauto"  # no nnz estimator; its own autoscheduler
+                            est = (
+                                "sparseauto"  # no nnz estimator; its own autoscheduler
+                            )
                         # explicit status column; every cell gets a row even on failure
                         status = tag.lower() if tag is not None else "ok"
                         mem_mb = round(mem / 1024.0, 1) if mem else ""
-                        row = [m, e["name"], est, e["einsum"],
-                               ",".join(e["formats"]), th, d, dims]
+                        row = [
+                            m,
+                            e["name"],
+                            est,
+                            e["einsum"],
+                            ",".join(e["formats"]),
+                            th,
+                            d,
+                            dims,
+                        ]
                         if tag is not None:
-                            w.writerow([0] + row + [pstr, plan_ms, "", "", "", status, mem_mb])
+                            w.writerow(
+                                [0] + row + [pstr, plan_ms, "", "", "", status, mem_mb]
+                            )
                         else:
                             for ridx, (sy, co, to) in enumerate(triples):
                                 w.writerow(
@@ -668,8 +736,9 @@ def main():
                                 )
                         f.flush()
                         best = min((to for _, _, to in triples), default=float("nan"))
-                        prog.run_done(m, th, tag or "ok", best)
-    prog.close()
+                        table.row(
+                            e["name"], e["einsum"], m, N, d, th, best, mem_mb, status
+                        )
     f.close()
     print("-> " + a.out)
     if pstore:

@@ -3,8 +3,7 @@
 // ContractionTree in-process with the C++ OptimalPlanner (ndp v1 DP), compiles
 // ONCE via ExecutionEngine, writes R_prisma.bin, prints per-rep execution ms.
 //   usage: run_prisma <datadir> <einsum> <N> [K=20]
-#include "../common/load_csr.hpp"
-#include "../common/load_mtx_tns.hpp"
+#include "../common/loader.hpp"
 #include "codegen/library.hpp"
 #include "codegen/loop_gen.hpp"
 #include "io/loader.hpp"
@@ -116,7 +115,7 @@ int main(int argc, char **argv) {
     if (isalpha((unsigned char)c))
       ext[c] = N;
 
-  std::vector<pbm::Matrix> mats(ops.size());
+  std::vector<mtxtns::GenericTensor> mats(ops.size());
   for (size_t k = 0; k < ops.size(); ++k)
     mats[k] = mtxtns::read(dir + "/op" + std::to_string(k));
 
@@ -570,7 +569,7 @@ int main(int argc, char **argv) {
   std::vector<Desc> descs;
   descs.reserve(32);
   for (int p : bindOrder) {
-    pbm::Matrix &m = mats[p];
+    mtxtns::GenericTensor &m = mats[p];
     if (m.is_dense()) {
       descs.push_back(
           {m.val.data(), m.val.data(), 0, (int64_t)m.val.size(), 1});

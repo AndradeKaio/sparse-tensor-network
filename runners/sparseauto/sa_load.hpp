@@ -1,5 +1,5 @@
 #pragma once
-#include "../../common/load_mtx_tns.hpp"
+#include "../../common/loader.hpp"
 #include "taco.h"
 #include <cstring>
 #include <functional>
@@ -10,7 +10,7 @@ namespace saload {
 inline taco::Tensor<double> load(const std::string &dir, int k,
                                  const std::string &ix,
                                  const std::string &name) {
-  pbm::Matrix m = mtxtns::read(dir + "/op" + std::to_string(k));
+  mtxtns::GenericTensor m = mtxtns::read(dir + "/op" + std::to_string(k));
   int nd = (int)ix.size();
   std::vector<int> dims(nd);
   std::vector<taco::ModeFormatPack> mfp;
