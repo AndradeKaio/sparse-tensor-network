@@ -99,6 +99,7 @@ end
 
 # ---- write result row-major (densified), matching the numpy oracle ----------
 arr = Array(r)                                                # Finch tensor -> dense Julia array
+println("NNZ_OUT ", count(!iszero, arr))                      # actual output nnz (real-matrix bench)
 outrank = length(output)
 flat = outrank == 0 ? Float64[Float64(arr[])] :
        vec(permutedims(arr, collect(outrank:-1:1)))           # col-major -> row-major

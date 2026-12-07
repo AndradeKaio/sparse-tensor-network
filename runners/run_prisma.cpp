@@ -110,14 +110,18 @@ int main(int argc, char **argv) {
     while (std::getline(so, t, ','))
       ops.push_back(t);
   }
+  std::vector<mtxtns::GenericTensor> mats(ops.size());
+  for (size_t k = 0; k < ops.size(); ++k)
+    mats[k] = mtxtns::read(dir + "/op" + std::to_string(k));
+
+  // suite-sparse matrices may not be square
   std::map<char, int64_t> ext;
   for (char c : einsum)
     if (isalpha((unsigned char)c))
       ext[c] = N;
-
-  std::vector<mtxtns::GenericTensor> mats(ops.size());
   for (size_t k = 0; k < ops.size(); ++k)
-    mats[k] = mtxtns::read(dir + "/op" + std::to_string(k));
+    for (size_t d = 0; d < ops[k].size() && d < mats[k].dims.size(); ++d)
+      ext[ops[k][d]] = mats[k].dims[d];
 
   // per-operand per-level format is whatever the loaded matrix carries
   // (d.../d...s), so the input Tensors match the stored layout.
@@ -186,6 +190,12 @@ int main(int argc, char **argv) {
     ir::ContractionTree planned;
     int planReps = getenv("PLAN_REPS") ? atoi(getenv("PLAN_REPS")) : 3;
     if (planReps < 1) planReps = 1;
+    // estimated output nnz, read from the estimator the planner already built
+    double est_out = 0;
+    plan::OpSet fullOps = ((plan::OpSet)1 << nops) - 1;
+    plan::IdxSet outMask = 0;
+    for (int id : out_ids)
+      outMask |= (plan::IdxSet)1 << id;
     for (int it = 0; it < planReps; ++it) {
       double _pt0 = now_ms();
       ir::ContractionTree t;
@@ -207,6 +217,8 @@ int main(int argc, char **argv) {
         plan::OptimalPlanner planner(opIdx, outv, dims, inFmt, est);
         t = planner.tree(tree.inputs, idToChar);
         c = planner.cost();
+        if (it == 0)
+          est_out = est(fullOps, outMask);
       } else {
         plan::estimator::dc::DcStatsEstimator dc(operands, out_ids, dims);
         auto est = [&](plan::OpSet m, plan::IdxSet tt) {
@@ -215,6 +227,8 @@ int main(int argc, char **argv) {
         plan::OptimalPlanner planner(opIdx, outv, dims, inFmt, est);
         t = planner.tree(tree.inputs, idToChar);
         c = planner.cost();
+        if (it == 0)
+          est_out = est(fullOps, outMask);
       }
       double dt = now_ms() - _pt0;
       if (dt < plan_ms)
@@ -227,6 +241,7 @@ int main(int argc, char **argv) {
     tree.nodes = std::move(planned.nodes);
     fprintf(stderr, "[rp] planner(%s): cost=%.3g, %zu nodes, plan_ms=%.4f\n",
             useCohen ? "cohen" : "full-dc", cost, tree.nodes.size(), plan_ms);
+    fprintf(stderr, "[rp] est_out_nnz=%.0f\n", est_out);
   }
 
   // plan summary (expr_render format): leaves A,B,C..., each node rendered
@@ -303,10 +318,10 @@ int main(int argc, char **argv) {
   ctx.loadAllAvailableDialects();
   codegen::Library lib;
   bool serialJit = getenv("PRISMA_SERIAL");
-  bool hoist = !getenv("NOHOIST"), parallel = !getenv("NOPAR") && !serialJit;
-  bool assemble =
-      getenv("ASSEMBLE");         // symbolic structure + parallel numeric fill
-  bool fullmt = getenv("FULLMT"); // per-thread SparseBuilders + merge
+  bool hoist = !getenv("NOHOIST");
+  bool parallel = !serialJit;
+  bool assemble = !serialJit;
+  bool fullmt = false;
   ir::Plan irplan = ir::parse(tree, hoist, parallel, assemble, true, fullmt);
   if (getenv("DUMP_IR")) { // print the loop-IR and exit (no timing)
     int ki = 0;

@@ -3,7 +3,7 @@ ENV DEBIAN_FRONTEND=noninteractive LLVM_VER=21
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       wget gnupg ca-certificates lsb-release software-properties-common \
-      build-essential python3 python3-pip python3-numpy libopenblas-dev \
+      build-essential python3 python3-pip libopenblas-dev \
  && rm -rf /var/lib/apt/lists/*
 
 # LLVM / MLIR 21 from apt.llvm.org
@@ -13,8 +13,8 @@ RUN wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh && chmod +x /tmp/llvm.sh 
       llvm-21-dev libmlir-21-dev mlir-21-tools libomp-21-dev clang-21 \
  && rm -rf /var/lib/apt/lists/*
 
-# z3-solver + regex + bitarray + tqdm
-RUN pip3 install --no-cache-dir --break-system-packages sparse opt_einsum z3-solver regex bitarray tqdm
+# z3-solver + regex + bitarray
+RUN pip3 install --no-cache-dir --break-system-packages sparse opt_einsum z3-solver regex bitarray scipy ssgetpy
 
 # TACO
 RUN apt-get update && apt-get install -y --no-install-recommends git cmake \
@@ -30,7 +30,7 @@ RUN git clone https://github.com/adhithadias/SparseLNR.git /opt/SparseLNR \
  && cmake -S /opt/SparseLNR -B /opt/SparseLNR/build -DCMAKE_BUILD_TYPE=Release -DOPENMP=ON \
  && cmake --build /opt/SparseLNR/build -j"$(nproc)" --target taco
 
-# SparseAuto 
+# SparseAuto
 RUN git clone -b permute-inputs https://github.com/adhithadias/tensor-schedules.git /opt/tensor-schedules \
  && git -C /opt/tensor-schedules checkout d74a016040244a38537978b218681e1f1e86788f
 
@@ -59,4 +59,5 @@ ENV RUN_PRISMA=/opt/prisma-bench/build/einsum_run_prisma \
     LIBOMP_PATH=/usr/lib/x86_64-linux-gnu/libomp.so.5 \
     OUT_DIR=/out
 WORKDIR /opt/prisma-bench
-ENTRYPOINT ["bash", "/opt/run.sh"]
+ENTRYPOINT ["python3", "/opt/prisma-bench/artifact.py"]
+CMD ["--einsum"]

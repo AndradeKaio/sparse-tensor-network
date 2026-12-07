@@ -1,14 +1,25 @@
 #!/usr/bin/env python3
 import os, sys, re, csv, json, tempfile, argparse, subprocess
+from datetime import datetime
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BENCH = HERE
 sys.path.insert(0, BENCH)
-sys.path.insert(0, os.path.join(HERE, "plans"))
 from common import mtx_tns as mt
-from prisma_parse import parse_summary as _prisma_parse
-from galley_parse import parse_physical_plan as _galley_parse, render as _galley_render
+
+try:
+    sys.path.insert(0, os.path.join(HERE, "common", "plans"))
+    from prisma_parse import parse_summary as _prisma_parse
+    from galley_parse import (
+        parse_physical_plan as _galley_parse,
+        render as _galley_render,
+    )
+
+    _HAVE_PLAN_PARSERS = True
+except ImportError:
+    _prisma_parse = _galley_parse = _galley_render = None
+    _HAVE_PLAN_PARSERS = False
 
 
 class StatusTable:
@@ -18,8 +29,8 @@ class StatusTable:
         ("name", 16, "<"),
         ("expression", 22, "<"),
         ("runner", 21, "<"),
-        ("N", 6, ">"),
         ("density", 9, ">"),
+        ("n", 6, ">"),
         ("threads", 7, ">"),
         ("time(ms)", 10, ">"),
         ("mem(MB)", 8, ">"),
@@ -50,7 +61,7 @@ class StatusTable:
         m = mem_mb if mem_mb not in (None, "") else "-"
         run = f"{self.n}/{self.total}" if self.total else str(self.n)
         print(
-            self._fmt([name, expr, runner, N, density, threads, t, m, status, run]),
+            self._fmt([name, expr, runner, density, N, threads, t, m, status, run]),
             flush=True,
         )
 
@@ -101,7 +112,7 @@ SPARSEAUTO_DIR = os.path.join(HERE, "runners", "sparseauto")
 SPARSEAUTO_SCHED = os.path.join(SPARSEAUTO_DIR, "sched.py")
 sys.path.insert(0, SPARSEAUTO_DIR)
 
-MEMWRAP = os.path.join(HERE, "memwrap.py")
+MEMWRAP = os.path.join(HERE, "common/memwrap.py")
 
 
 def _wrap(cmd):
@@ -160,9 +171,7 @@ def _slug(einsum, fmt):
 
 
 PRISMA_MODES = {
-    "prisma-lazy": {"NOPAR": "1"},
-    "prisma-assemble": {"ASSEMBLE": "1"},
-    "prisma-parallel-lazy": {"FULLMT": "1"},
+    "prisma": {},
 }
 
 
@@ -387,6 +396,8 @@ def read_exprs(path):
         if line.startswith("#") or not line.strip():
             continue
         fields = next(csv.reader([line]))
+        if fields[0].strip().lower() == "expression":
+            continue  # header row (expression,format,origin,name)
         einsum, fmt = fields[0].strip(), fields[1].strip()
         name = (
             fields[3].strip()
@@ -465,10 +476,16 @@ def main():
     ap.add_argument("--sizes", default="128,256,512")
     ap.add_argument("--dens", default="0.1,0.01,0.001")
     ap.add_argument("--threads", default="1,8,16")
+    ap.add_argument(
+        "--galley-single-thread",
+        default="true",
+        help="galley has no parallel execution; run it once (single thread) "
+        "instead of at every --threads value. Default true.",
+    )
     ap.add_argument("--reps", type=int, default=10)
     ap.add_argument(
         "--modes",
-        default="prisma-lazy,prisma-assemble,prisma-parallel-lazy,galley,taco",
+        default="prisma,galley,taco,sparseauto",
     )
     ap.add_argument("--check", default="true")
     ap.add_argument(
@@ -509,6 +526,8 @@ def main():
     NS = [int(x) for x in a.sizes.split(",")]
     DS = [float(x) for x in a.dens.split(",")]
     THS = [int(x) for x in a.threads.split(",")]
+    galley_single = str(a.galley_single_thread).lower() in ("1", "true", "yes")
+    galley_th = 1 if 1 in THS else THS[0]  # the single-thread run galley gets
     modes = a.modes.split(",")
 
     est_env = {"ESTIMATOR": "cohen"} if a.estimator == "cohen" else {}
@@ -520,7 +539,9 @@ def main():
     # config, appended so prisma & galley plans can be diffed. taco/sparselnr have
     # no planner -> none. galley dumps its physical plan only when SAVE_PLANS is set.
     # TODO: create a parser to dump sparseauto plans into `sparseauto.json`.
-    save_plans = a.save_plans
+    save_plans = a.save_plans and _HAVE_PLAN_PARSERS
+    if a.save_plans and not _HAVE_PLAN_PARSERS:
+        print("  [warn] --save-plans ignored: plans/ parser modules not present")
     if save_plans:
         os.environ["SAVE_PLANS"] = "1"  # tells galley_bench.jl to dump its plan
     outdir = os.path.dirname(os.path.abspath(a.out))
@@ -531,16 +552,7 @@ def main():
 
     f = open(a.out, "w", newline="")
     w = csv.writer(f)
-    f.write(
-        f"# prisma einsum sweep | modes={a.modes} threads={a.threads} reps={a.reps} | "
-        f"{'oracle-verified' if check else 'timing-only, correctness not checked'}\n"
-    )
-    f.write(
-        "# compiler = mode; summary = ndp-v1 contraction tree, each node suffixed "
-        "with its output format e.g. ((A*B*C)ds*D)dd; times in ms (total = symbolic "
-        "+ compute; symbolic=0 means no assemble split); "
-        "FAIL = wrong/crashed/unsupported, TIMEOUT = exceeded budget.\n"
-    )
+    f.write(f"# {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
     w.writerow(
         [
             "run",
@@ -584,6 +596,8 @@ def main():
                     for th in THS:
                         if not will_run(e, m):
                             continue  # skipped (e.g. sparseauto, no schedule) -> no row
+                        if m == "galley" and galley_single and th != galley_th:
+                            continue  # galley is single-threaded; run it once only
                         if m == "galley":
                             R, ts, st, mem, plan_ms = run_galley(
                                 dd, e["einsum"], N, th, a.reps, a.timeout
