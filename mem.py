@@ -15,6 +15,7 @@ import csv
 import os
 import re
 import subprocess
+import sys
 import warnings
 from datetime import datetime
 
@@ -33,6 +34,7 @@ GALLEY = os.environ.get(
     "RUN_GALLEY", os.path.join(os.path.dirname(HERE), "runners", "galley_bench.jl")
 )
 JULIA = os.environ.get("JULIA", "julia")
+MEMWRAP = os.path.join(os.path.dirname(HERE), "common", "memwrap.py")
 
 CACHE = "/tmp/suitesparse"  # SuiteSparse .mtx cache
 DATADIR = "/tmp/prisma-real"  # per-matrix operand scratch
@@ -90,10 +92,15 @@ def oracle(A):
 def run_prisma(datadir, expression, est, nthreads, timeout, reps):
     """Unified prisma runner (ESTIMATOR=est): plan + execute + time. Parses
     est_out_nnz/summary/plan_ms (stderr) + per-rep exec times (stdout)."""
-    env = {**os.environ, "ESTIMATOR": est, "OMP_NUM_THREADS": str(nthreads)}
+    env = {
+        **os.environ,
+        "ESTIMATOR": est,
+        "OMP_NUM_THREADS": str(nthreads),
+        "NO_RESULT": "1",  # skip the N^2 verification densify: measure compute footprint
+    }
     try:
         pr = subprocess.run(
-            [RUN_PRISMA, datadir, expression, "1", str(reps)],
+            [sys.executable, MEMWRAP, RUN_PRISMA, datadir, expression, "1", str(reps)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -129,6 +136,8 @@ def run_prisma(datadir, expression, est, nthreads, timeout, reps):
         m = re.search(r"plan_ms=([\d.]+)", ln)
         if m:
             r["plan_ms"] = m.group(1)
+        if ln.startswith("__MEM_KB__"):
+            r["mem_mb"] = int(ln.split()[1]) / 1024
     return r
 
 
@@ -139,7 +148,17 @@ def run_galley(datadir, expression, N, nthreads, timeout, reps=10):
     env = {**os.environ, "SAVE_PLANS": "1", "OMP_NUM_THREADS": str(nthreads)}
     try:
         pr = subprocess.run(
-            [JULIA, f"--threads={nthreads}", GALLEY, datadir, expression, str(N), str(reps)],
+            [
+                sys.executable,
+                MEMWRAP,
+                JULIA,
+                f"--threads={nthreads}",
+                GALLEY,
+                datadir,
+                expression,
+                str(N),
+                str(reps),
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -151,6 +170,7 @@ def run_galley(datadir, expression, N, nthreads, timeout, reps=10):
     ex = [float(x) for x in re.findall(r"GALLEY_MS\s+([\d.eE+-]+)", pr.stdout or "")]
     m = re.search(r"PLAN_MS\s+([\d.eE+-]+)", pr.stderr or "")
     mn = re.search(r"NNZ_OUT\s+(\d+)", pr.stdout or "")
+    mm = re.search(r"__MEM_KB__\s+(\d+)", pr.stderr or "")
     pf = os.path.join(datadir, "galley_plan.txt")
     plan = open(pf).read() if os.path.exists(pf) else ""
     return {
@@ -158,6 +178,7 @@ def run_galley(datadir, expression, N, nthreads, timeout, reps=10):
         "plan_ms": m.group(1) if m else "",
         "exec_ms": min(ex) if ex else None,
         "nnz_out": int(mn.group(1)) if mn else None,
+        "mem_mb": int(mm.group(1)) / 1024 if mm else None,
         "plan": plan,
     }
 
@@ -172,12 +193,14 @@ def qerror(est, act):
 COLS = [
     ("matrix", 22, "<"),
     ("runner", 8, "<"),
+    ("estimator", 9, "<"),
     ("plan", 20, "<"),
     ("est_out", 11, ">"),
     ("act_out", 11, ">"),
     ("q_out", 7, ">"),
     ("plan_ms", 9, ">"),
     ("exec_ms", 10, ">"),
+    ("mem_MB", 8, ">"),
     ("status", 9, "<"),
 ]
 
@@ -189,7 +212,7 @@ def _row(vals):
 def run(
     expression,
     matrix,
-    estimator="cohen",
+    estimators=("cohen", "dc"),
     nthreads=8,
     check=True,
     do_prisma=True,
@@ -216,33 +239,38 @@ def run(
         w = csv.writer(f)
         runs = []
         if do_prisma:
-            runs.append(
-                ("prisma", run_prisma(DATADIR, expression, estimator, nthreads, timeout, reps))
-            )
+            for est in estimators:
+                r = run_prisma(DATADIR, expression, est, nthreads, timeout, reps)
+                r["estimator"] = est
+                runs.append(("prisma", r))
         if do_galley:
-            runs.append(
-                ("galley", run_galley(DATADIR, expression, max(A.shape), nthreads, timeout, reps))
-            )
+            g = run_galley(DATADIR, expression, max(A.shape), nthreads, timeout, reps)
+            g["estimator"] = ""
+            runs.append(("galley", g))
 
         for runner, r in runs:
             st = r.get("status", "?")
-            summ = r.get("summary", r.get("plan", "")[:20] or "-")
+            est_tag = r.get("estimator", "")
+            summ = "galley" if runner == "galley" else r.get("summary", "-")
             est_out = r.get("est_out", "")
             q = qerror(est_out, out_act) if runner != "galley" else float("nan")
             pms = r.get("plan_ms", "")
-            exec_ms = r.get("exec_ms")  # prisma run_real is plan-only -> None for now
+            exec_ms = r.get("exec_ms")
+            mem = r.get("mem_mb")
             if st == "ok":
                 print(
                     _row(
                         [
                             label,
                             runner,
-                            summ if runner != "galley" else "galley",
+                            est_tag,
+                            summ,
                             f"{est_out:.0f}" if est_out else "-",
                             out_act,
                             f"{q:.2f}" if q == q else "-",
                             f"{float(pms):.3f}" if pms else "-",
                             f"{exec_ms:.3f}" if exec_ms else "-",
+                            f"{mem:.0f}" if mem else "-",
                             st,
                         ]
                     ),
@@ -250,29 +278,43 @@ def run(
                 )
             else:
                 print(
-                    _row([label, runner, "-", "-", out_act, "-", "-", "-", st]),
+                    _row(
+                        [
+                            label,
+                            runner,
+                            est_tag,
+                            "-",
+                            "-",
+                            out_act,
+                            "-",
+                            "-",
+                            "-",
+                            "-",
+                            st,
+                        ]
+                    ),
                     flush=True,
                 )
-            nodes = ";".join(
-                f"{sig}:{e:.0f}/{act.get(sig, '?')}" for sig, e in r.get("nodes", [])
-            )
+            density = A.nnz / (A.shape[0] * A.shape[1])
             w.writerow(
                 [
-                    label,
-                    name,
-                    mid,
-                    A.shape[0],
-                    A.shape[1],
-                    A.nnz,
+                    0,
                     runner,
+                    name,
+                    est_tag,
+                    expression,
+                    nthreads,
+                    f"{density:.3e}",
+                    A.shape[0],
+                    A.nnz,
                     summ,
-                    est_out,
-                    out_act,
-                    f"{q:.4f}" if q == q else "",
                     pms,
                     f"{exec_ms:.4f}" if exec_ms else "",
                     st,
-                    nodes,
+                    f"{mem:.1f}" if mem else "",
+                    est_out,
+                    out_act,
+                    f"{q:.4f}" if q == q else "",
                     r.get("nnz_out", ""),
                 ]
             )
@@ -280,7 +322,6 @@ def run(
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--expression", default=EXPRESSION)
     ap.add_argument("--matrices", default=os.path.join(HERE, "suite_sparse.csv"))
     ap.add_argument("--check", default="true")
     ap.add_argument("--reps", type=int, default=10)
@@ -288,41 +329,46 @@ def main():
     ap.add_argument("--threads", default="1,8,16")
     ap.add_argument(
         "--estimator",
-        default="cohen",
-        choices=["dcstats", "cohen"],
-        help="nnz estimator the in-process planner uses",
+        default="cohen,dc",
+        help="comma-separated nnz estimators run as prisma rows (cohen, dc)",
     )
     ap.add_argument("--no-galley", action="store_true")
     ap.add_argument("--out", default="real_result.csv")
-    a = ap.parse_args()
+    run_mem(ap.parse_args())
+
+
+def run_mem(a):
     check = str(a.check).lower() in ("1", "true", "yes")
     ths = [int(x) for x in a.threads.split(",")]
     nthreads = next((t for t in ths if t > 1), 8)
+    estimators = [e.strip() for e in a.estimator.split(",") if e.strip()]
 
     os.makedirs(CACHE, exist_ok=True)
     os.makedirs(DATADIR, exist_ok=True)
     with open(a.out, "w", newline="") as f:
         f.write(
-            f"# {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  expr={a.expression}"
+            f"# {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  expr={EXPRESSION}"
             f"  estimator={a.estimator}  threads={nthreads}\n"
         )
         csv.writer(f).writerow(
             [
-                "matrix",
+                "run",
+                "compiler",
                 "name",
-                "id",
-                "rows",
-                "cols",
+                "estimator",
+                "expression",
+                "threads",
+                "density",
+                "dimensions",
                 "nnz",
-                "runner",
-                "plan",
+                "summary",
+                "plan_ms",
+                "total",
+                "status",
+                "peak_rss_mb",
                 "est_out_nnz",
                 "actual_out_nnz",
                 "q_out",
-                "plan_ms",
-                "exec_ms",
-                "status",
-                "per_node(sig:est/act)",
                 "runner_nnz",
             ]
         )
@@ -330,17 +376,20 @@ def main():
     print(head)
     print("-" * len(head), flush=True)
     for matrix in load_matrices(a.matrices):
-        run(
-            a.expression,
-            matrix,
-            estimator=a.estimator,
-            nthreads=nthreads,
-            check=check,
-            do_galley=not a.no_galley,
-            result_file=a.out,
-            timeout=a.timeout,
-            reps=a.reps,
-        )
+        try:
+            run(
+                EXPRESSION,
+                matrix,
+                estimators=estimators,
+                nthreads=nthreads,
+                check=check,
+                do_galley=not a.no_galley,
+                result_file=a.out,
+                timeout=a.timeout,
+                reps=a.reps,
+            )
+        except Exception as e:  # keep the batch alive if one matrix OOMs/raises
+            print(f"# {matrix['name']}: skipped ({type(e).__name__}: {e})", flush=True)
     print("-> " + a.out)
 
 

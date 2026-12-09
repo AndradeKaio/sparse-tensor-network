@@ -260,3 +260,7 @@ sparseauto_schedules/framework/test_configs/
 # generated baskets (basket_id contains "__"); the 8 shipped testN_*.json stay tracked
 sparseauto_schedules/framework/test_schedules/*__*.json
 *.json
+*html
+*.csv
+*.svg
+*.png

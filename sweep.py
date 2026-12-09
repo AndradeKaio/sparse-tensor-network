@@ -489,11 +489,6 @@ def main():
     )
     ap.add_argument("--check", default="true")
     ap.add_argument(
-        "--no-progress",
-        action="store_true",
-        help="print the CSV only; suppress the live status table.",
-    )
-    ap.add_argument(
         "--estimator",
         default="dcstats",
         choices=["dcstats", "cohen"],
@@ -522,7 +517,10 @@ def main():
         help="append each config's plan-IR to prisma.json/galley.json (for cross-"
         "planner plan diffing; taco/sparselnr have no planner). Off by default.",
     )
-    a = ap.parse_args()
+    run_sweep(ap.parse_args())
+
+
+def run_sweep(a):
     NS = [int(x) for x in a.sizes.split(",")]
     DS = [float(x) for x in a.dens.split(",")]
     THS = [int(x) for x in a.threads.split(",")]
@@ -581,7 +579,7 @@ def main():
         return True
 
     total = len(exprs) * len(NS) * len(DS) * len(modes) * len(THS)
-    table = StatusTable(total=total, enabled=not a.no_progress)
+    table = StatusTable(total=total, enabled=True)
     table.header()
 
     for e in exprs:

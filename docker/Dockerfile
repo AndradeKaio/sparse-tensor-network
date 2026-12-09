@@ -60,4 +60,4 @@ ENV RUN_PRISMA=/opt/prisma-bench/build/einsum_run_prisma \
     OUT_DIR=/out
 WORKDIR /opt/prisma-bench
 ENTRYPOINT ["python3", "/opt/prisma-bench/artifact.py"]
-CMD ["--einsum"]
+CMD []

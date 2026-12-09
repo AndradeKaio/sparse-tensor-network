@@ -37,6 +37,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include <dlfcn.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -244,6 +245,19 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[rp] est_out_nnz=%.0f\n", est_out);
   }
 
+  // PRISMA_CONCORDANT: insert transpose nodes for discordant 2-D operands so
+  // they are read in storage order instead of probed. Off unless the value is
+  // truthy (presence alone isn't enough -- =0/=false/empty disable it).
+  const char *concEnv = getenv("PRISMA_CONCORDANT");
+  bool concordantOn = concEnv && std::string(concEnv) != "" &&
+                      std::string(concEnv) != "0" &&
+                      std::string(concEnv) != "false";
+  if (concordantOn) {
+    auto sites = plan::concordant_analysis(tree);
+    plan::concordant_transform(tree, sites);
+    fprintf(stderr, "[rp] concordant: %zu transpose site(s)\n", sites.size());
+  }
+
   // plan summary (expr_render format): leaves A,B,C..., each node rendered
   // "(child*child*...)" + its per-level output format ("ds"/"dd"/"ss"), e.g.
   // "((A*B*C)ds*D)dd". Printed to stderr for the harness's `summary` column.
@@ -320,9 +334,27 @@ int main(int argc, char **argv) {
   bool serialJit = getenv("PRISMA_SERIAL");
   bool hoist = !getenv("NOHOIST");
   bool parallel = !serialJit;
-  bool assemble = !serialJit;
-  bool fullmt = false;
-  ir::Plan irplan = ir::parse(tree, hoist, parallel, assemble, true, fullmt);
+  ir::Plan irplan = ir::parse(tree, hoist, parallel, true);
+  if (getenv("FUSE")) { // producer->consumer loop fusion (splice + demote)
+    auto sites = plan::fusion_analysis(irplan);
+    plan::fusion_transform(irplan, sites);
+  }
+  plan::lower_assemble(irplan, hoist, parallel); // split surviving sparse outputs
+  if (getenv("FUSE_DUMP")) { // print detected fusion sites and exit
+    auto sites = plan::fusion_analysis(irplan);
+    fprintf(stderr, "[fuse] %zu site(s)\n", sites.size());
+    for (auto &s : sites) {
+      int p = std::get<0>(s), c = std::get<1>(s), d = std::get<2>(s);
+      std::string pr(irplan.kernels[p].result->indices.begin(),
+                     irplan.kernels[p].result->indices.end());
+      std::string cr(irplan.kernels[c].result->indices.begin(),
+                     irplan.kernels[c].result->indices.end());
+      fprintf(stderr,
+              "[fuse]   kernel %d (%s) -> kernel %d (%s), merge %d outer loop(s)\n",
+              p, pr.c_str(), c, cr.c_str(), d);
+    }
+    return 0;
+  }
   if (getenv("DUMP_IR")) { // print the loop-IR and exit (no timing)
     int ki = 0;
     for (auto &k : irplan.kernels) {
@@ -502,34 +534,14 @@ int main(int argc, char **argv) {
     keep = std::move(*eng);
     return reinterpret_cast<Fn>(*fp);
   };
-  fprintf(stderr, "[rp] lowering + JIT (assemble=%d fullmt=%d)...\n", assemble,
-          fullmt);
+  fprintf(stderr, "[rp] lowering + JIT...\n");
   std::unique_ptr<mlir::ExecutionEngine> engTotal;
   Fn fn = compileFn(irplan, engTotal);
-  // d...ds (dense-outer, single sparse leaf) FINAL output: the only shape whose
-  // symbolic phase we isolate / that the per-thread merge path densifies here.
-  bool dds = false;
-  bool mtout = false; // dense-outer + sparse-suffix root (FullMT merge path)
-  if (!tree.nodes.empty()) {
-    auto &f = tree.nodes.back().output_format;
-    int ns = 0;
-    for (auto m : f)
-      if (m == ir::Mode::Sparse)
-        ns++;
-    dds = (ns == 1 && !f.empty() && f.back() == ir::Mode::Sparse);
-    if (!f.empty() && f[0] == ir::Mode::Dense) {
-      int first = -1;
-      for (int i = 0; i < (int)f.size(); i++)
-        if (f[i] == ir::Mode::Sparse) {
-          first = i;
-          break;
-        }
-      mtout = first >= 0;
-      for (int i = first; first >= 0 && i < (int)f.size(); i++)
-        if (f[i] != ir::Mode::Sparse)
-          mtout = false;
-    }
-  }
+  // the final output was assembled (count+scatter: sb_pos at the leaf) iff its
+  // last kernel is the Numeric pass; otherwise it is a lazy append (per-level
+  // pos). This picks the densify layout, not the parallel/serial distinction.
+  bool asmOut = !irplan.kernels.empty() &&
+                irplan.kernels.back().phase == ir::Phase::Numeric;
   // count sparse-output nodes: the emitNumeric=false `fnAsm` plan drops EVERY
   // Numeric kernel, which is only safe when the sole sparse node is the final
   // output (any sparse intermediate would then be left unbridged -> crash).
@@ -548,9 +560,10 @@ int main(int argc, char **argv) {
   // only.
   std::unique_ptr<mlir::ExecutionEngine> engAsm;
   Fn fnAsm = nullptr;
-  if (assemble && dds && sparseNodes == 1) {
+  if (asmOut && sparseNodes == 1) {
     ir::Plan irAsm =
-        ir::parse(tree, hoist, parallel, true, /*emitNumeric=*/false);
+        ir::parse(tree, hoist, parallel, /*emitNumeric=*/false);
+    plan::lower_assemble(irAsm, hoist, parallel, /*emitNumeric=*/false);
     fnAsm = compileFn(irAsm, engAsm);
   }
   fprintf(stderr,
@@ -653,40 +666,7 @@ int main(int argc, char **argv) {
     rec(0, 0, 0);
   };
 
-  if (fullmt && mtout) {
-    // per-thread SparseBuilders: kernel appends to sub-builder
-    // omp_get_thread_num(); sb_mt_merge concatenates them. No symbolic pass ->
-    // total = parallel emit + merge.
-    int nthreads = 1;
-    if (const char *t = getenv("OMP_NUM_THREADS"))
-      nthreads = std::max(1, atoi(t));
-    auto run1mt = [&](bool dense) -> double { // time one emit + merge (ms)
-      SparseBuilderMT *m = sb_new_mt(orank, nthreads);
-      p[outIdx] = (void *)m;
-      double t0 = now_ms();
-      fn(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10],
-         p[11], p[12], p[13], p[14], p[15]);
-      SparseBuilder *merged = sb_mt_merge(m); // concat per-thread CSFs
-      double dt = now_ms() - t0;
-      if (dense && !skipResult)
-        densify(merged); // rank-generic CSF -> dense R
-      sb_free_mt(m);
-      return dt;
-    };
-    run1mt(true); // warm; R holds the output
-    if (!skipResult) {
-      std::ofstream of(dir + "/R_prisma.bin", std::ios::binary);
-      of.write((const char *)R.data(), osz * 8);
-    }
-    fprintf(stderr,
-            "[rp] warm done (%.0f ms), timing %d reps (total = parallel emit + "
-            "merge)...\n",
-            now_ms() - _rpt0, K);
-    for (int r = 0; r < K; ++r)
-      printf("%.4f\n", run1mt(false)); // one total per rep (emit + merge)
-    return 0;
-  }
-  if (assemble && dds) {
+  if (asmOut) {
     int leaf = orank - 1;
     int64_t nfib = 1;
     for (int d = 0; d < leaf; ++d)
