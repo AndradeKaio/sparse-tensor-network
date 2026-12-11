@@ -28,15 +28,15 @@ warnings.filterwarnings("ignore", message=".*spmatrix.*", category=DeprecationWa
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN_PRISMA = os.environ.get(
-    "RUN_PRISMA", os.path.join(os.path.dirname(HERE), "build", "einsum_run_prisma")
+    "RUN_PRISMA", os.path.join(HERE, "build", "einsum_run_prisma")
 )
-GALLEY = os.environ.get(
-    "RUN_GALLEY", os.path.join(os.path.dirname(HERE), "runners", "galley_bench.jl")
-)
+GALLEY = os.environ.get("RUN_GALLEY", os.path.join(HERE, "runners", "galley_bench.jl"))
 JULIA = os.environ.get("JULIA", "julia")
-MEMWRAP = os.path.join(os.path.dirname(HERE), "common", "memwrap.py")
+MEMWRAP = os.path.join(HERE, "common", "memwrap.py")
 
-CACHE = "/tmp/suitesparse"  # SuiteSparse .mtx cache
+CACHE = os.environ.get(
+    "SUITESPARSE_CACHE", "/tmp/suitesparse"
+)  # SuiteSparse .mtx cache (baked at /opt/suitesparse in the image)
 DATADIR = "/tmp/prisma-real"  # per-matrix operand scratch
 
 EXPRESSION = "ij,kj,kl->il"
@@ -89,15 +89,18 @@ def oracle(A):
     return {"ik": AAt.nnz, "jl": AtA.nnz, "il": out.nnz}
 
 
-def run_prisma(datadir, expression, est, nthreads, timeout, reps):
+def run_prisma(datadir, expression, est, nthreads, timeout, reps, cohen_k=None):
     """Unified prisma runner (ESTIMATOR=est): plan + execute + time. Parses
-    est_out_nnz/summary/plan_ms (stderr) + per-rep exec times (stdout)."""
+    est_out_nnz/summary/plan_ms (stderr) + per-rep exec times (stdout).
+    cohen_k sets the Cohen KMV sketch size (COHEN_K); ignored by other estimators."""
     env = {
         **os.environ,
         "ESTIMATOR": est,
         "OMP_NUM_THREADS": str(nthreads),
         "NO_RESULT": "1",  # skip the N^2 verification densify: measure compute footprint
     }
+    if cohen_k is not None:
+        env["COHEN_K"] = str(cohen_k)
     try:
         pr = subprocess.run(
             [sys.executable, MEMWRAP, RUN_PRISMA, datadir, expression, "1", str(reps)],
@@ -212,12 +215,14 @@ def _row(vals):
 def run(
     expression,
     matrix,
+    modes,
+    result_file,
     estimators=("cohen", "dc"),
+    cohen_ks=(128, 2048),
     nthreads=8,
     check=True,
     do_prisma=True,
     do_galley=True,
-    result_file="real_result.csv",
     timeout=1800,
     reps=10,
 ):
@@ -235,15 +240,25 @@ def run(
     act = oracle(A) if check else {}
     out_act = act.get("il", "")
 
-    with open(result_file, "a", newline="") as f:
+    output_file = result_file
+    with open(output_file, "a", newline="") as f:
         w = csv.writer(f)
         runs = []
-        if do_prisma:
+        if "prisma" in modes:
             for est in estimators:
-                r = run_prisma(DATADIR, expression, est, nthreads, timeout, reps)
-                r["estimator"] = est
-                runs.append(("prisma", r))
-        if do_galley:
+                if est == "cohen":
+                    # rerun the cell once per Cohen sketch size; tag the row cohen@<k>
+                    for k in cohen_ks:
+                        r = run_prisma(
+                            DATADIR, expression, est, nthreads, timeout, reps, cohen_k=k
+                        )
+                        r["estimator"] = f"cohen@{k}"
+                        runs.append(("prisma", r))
+                else:
+                    r = run_prisma(DATADIR, expression, est, nthreads, timeout, reps)
+                    r["estimator"] = est
+                    runs.append(("prisma", r))
+        if "galley" in modes:
             g = run_galley(DATADIR, expression, max(A.shape), nthreads, timeout, reps)
             g["estimator"] = ""
             runs.append(("galley", g))
@@ -332,6 +347,12 @@ def main():
         default="cohen,dc",
         help="comma-separated nnz estimators run as prisma rows (cohen, dc)",
     )
+    ap.add_argument(
+        "--cohen-k",
+        default="128,2048",
+        help="comma-separated Cohen KMV sketch sizes; each reruns the cohen rows",
+    )
+    ap.add_argument("--modes", default="prisma,galley")
     ap.add_argument("--no-galley", action="store_true")
     ap.add_argument("--out", default="real_result.csv")
     run_mem(ap.parse_args())
@@ -342,6 +363,8 @@ def run_mem(a):
     ths = [int(x) for x in a.threads.split(",")]
     nthreads = next((t for t in ths if t > 1), 8)
     estimators = [e.strip() for e in a.estimator.split(",") if e.strip()]
+    cohen_ks = [int(x) for x in str(getattr(a, "cohen_k", "128,2048")).split(",") if x.strip()]
+    modes = a.modes.split(",")
 
     os.makedirs(CACHE, exist_ok=True)
     os.makedirs(DATADIR, exist_ok=True)
@@ -381,12 +404,14 @@ def run_mem(a):
                 EXPRESSION,
                 matrix,
                 estimators=estimators,
+                cohen_ks=cohen_ks,
                 nthreads=nthreads,
                 check=check,
                 do_galley=not a.no_galley,
                 result_file=a.out,
                 timeout=a.timeout,
                 reps=a.reps,
+                modes=modes,
             )
         except Exception as e:  # keep the batch alive if one matrix OOMs/raises
             print(f"# {matrix['name']}: skipped ({type(e).__name__}: {e})", flush=True)

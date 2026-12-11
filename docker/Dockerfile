@@ -42,6 +42,12 @@ RUN wget -qO /tmp/julia.tgz \
  && ln -s /opt/julia-${JULIA_VERSION}/bin/julia /usr/local/bin/julia \
  && julia -e 'using Pkg; Pkg.add(["Finch","Galley"]); using Finch, Galley'
 
+# Pre-download the SuiteSparse matrices `mem` uses, so runs don't re-fetch them.
+ENV SUITESPARSE_CACHE=/opt/suitesparse
+COPY prisma-bench/suite_sparse.csv /tmp/prefetch/suite_sparse.csv
+COPY prisma-bench/docker/prefetch_matrices.py /tmp/prefetch/prefetch_matrices.py
+RUN python3 /tmp/prefetch/prefetch_matrices.py /tmp/prefetch/suite_sparse.csv
+
 # Build prisma
 COPY prisma /opt/prisma
 COPY prisma-bench /opt/prisma-bench

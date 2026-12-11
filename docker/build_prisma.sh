@@ -17,7 +17,7 @@ CXXFLAGS="$($LLVM_CONFIG --cxxflags) -O3 -I$LLVM_INC -I$PRISMA/include -std=c++2
 
 # prisma library sources used by the runner
 SRCS="codegen/lib_call codegen/library codegen/loop_gen plan/kernel_parser \
-      plan/scheduler runtime/mlir_jit runtime/runtime runtime/sparse_builder"
+      plan/scheduler plan/fusion_pass runtime/mlir_jit runtime/runtime runtime/sparse_builder"
 
 BRIDGE='s/mlir::arith::(ConstantIntOp|ConstantIndexOp|ConstantOp)::create\(\s*b,\s*loc,/b.create<mlir::arith::$1>(loc,/g'
 

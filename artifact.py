@@ -7,12 +7,17 @@ exposed as a run_* function:
   sweep    -> sweep.run_sweep        (synthetic einsum sweep across contenders)
   mem      -> mem.run_mem            (SuiteSparse matrices; memory + estimators)
   ablation -> ablation.run_ablation  (fusion vs no-fusion vs no-blas)
+
+Pass parameters as flags; under docker they go straight to this script, e.g.
+  docker run ... prisma-bench --benchmark sweep --modes prisma --sizes 128
+Outputs land under OUT_DIR (set to /out in the container) so a mounted volume
+receives the CSVs.
 """
 
-import time
 import argparse
 import os
 import tempfile
+import time
 import types
 
 from ablation import run_ablation
@@ -20,13 +25,20 @@ from mem import run_mem
 from sweep import run_sweep
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = os.environ.get("OUT_DIR", HERE)
 
 
 def total_time(elapsed):
-    days, remainder = divmod(elapsed, 86400)
+    days, remainder = divmod(int(elapsed), 86400)
     hours, remainder = divmod(remainder, 3600)
     minutes, seconds = divmod(remainder, 60)
-    print(f"Experiments ran for: {days}d {hours}h {minutes}m {seconds}s")
+    print(f"\nExperiments ran for: {days}d {hours}h {minutes}m {seconds}s", flush=True)
+
+
+def banner(name, **params):
+    line = "=" * 92
+    kv = "  ".join(f"{k}={v}" for k, v in params.items() if v != "")
+    print(f"\n{line}\n== Running [{name}]   {kv}\n{line}", flush=True)
 
 
 def main():
@@ -55,12 +67,22 @@ def main():
         help="nnz estimator the in-process planner uses (prisma modes)",
     )
     ap.add_argument(
+        "--cohen-k",
+        default="128,2048",
+        help="mem benchmark: comma-separated Cohen KMV sketch sizes; each value "
+        "reruns the cohen rows (precision/plan-time trade-off)",
+    )
+    ap.add_argument(
         "--timeout",
         type=int,
         default=1800,
         help="per-cell wall-clock budget (s) for every contender",
     )
-    # ablation parameter (n/dens are hardcoded 512/0.1 for now)
+    ap.add_argument(
+        "--fuse",
+        action="store_true",
+        help="enables prisma fusion analysis and transformation",
+    )
     ap.add_argument(
         "--repeat",
         type=int,
@@ -78,26 +100,57 @@ def main():
         default=os.path.join(HERE, "suite_sparse.csv"),
         help="input file with the list of sparse matrices for the memory benchmark",
     )
-    # output files
+    # output files (default under OUT_DIR so a mounted volume receives them)
     ap.add_argument(
-        "--sweep-output",
-        default=os.path.join(HERE, "sweep_results.csv"),
-        help="output file with sweep results",
+        "--output",
+        default=os.path.join(OUT_DIR, "_results.csv"),
+        help="output file with `benchmark` results",
     )
     ap.add_argument(
-        "--mem-output",
-        default=os.path.join(HERE, "mem_results.csv"),
-        help="output file with memory benchmark results",
+        "--summary",
+        default=True,
+        help="writes a summary of the benchmark suite",
+        type=bool,
     )
-    ap.add_argument(
-        "--ablation-output",
-        default=os.path.join(HERE, "ablation_results.csv"),
-        help="output file with ablation benchmark results",
-    )
+
     a = ap.parse_args()
     benches = [b.strip() for b in a.benchmark.split(",") if b.strip()]
+
+    # A relative --output is resolved under OUT_DIR (the mounted volume), not the
+    # container's working directory -- so `--output results.csv` and the default both
+    # land in the mount. Only an absolute path escapes it.
+    if not os.path.isabs(a.output):
+        a.output = os.path.join(OUT_DIR, os.path.basename(a.output))
+
+    # enables fusion across all benchmarks
+    if a.fuse:
+        os.environ["FUSE"] = "1"
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    print(
+        f"prisma benchmark suite -> running {benches}  "
+        f"(fusion {'on' if a.fuse else 'off'}, results -> {a.output})",
+        flush=True,
+    )
     start = time.perf_counter()
+
+    def out_for(name):
+        if len(benches) <= 1:
+            return a.output
+        base, ext = os.path.splitext(a.output)
+        return f"{base}_{name}{ext}"
+
     if "sweep" in benches:
+        banner(
+            "sweep",
+            modes=a.modes,
+            sizes=a.sizes,
+            dens=a.dens,
+            threads=a.threads,
+            reps=a.reps,
+            estimator=a.estimator,
+            check=a.check,
+        )
         run_sweep(
             types.SimpleNamespace(
                 sizes=a.sizes,
@@ -110,13 +163,20 @@ def main():
                 estimator=a.estimator,
                 timeout=a.timeout,
                 expr_file=a.expressions,
-                out=a.sweep_output,
+                out=out_for("sweep"),
                 datadir=os.path.join(tempfile.gettempdir(), "prisma-bench-einsum"),
                 save_plans=False,
             )
         )
 
     if "mem" in benches:
+        banner(
+            "mem",
+            matrices=os.path.basename(a.suite_sparse_matrices),
+            threads=a.threads,
+            reps=a.reps,
+            check=a.check,
+        )
         run_mem(
             types.SimpleNamespace(
                 matrices=a.suite_sparse_matrices,
@@ -125,12 +185,25 @@ def main():
                 timeout=a.timeout,
                 threads=a.threads,
                 estimator="cohen,dc",
+                cohen_k=a.cohen_k,
+                modes="prisma,galley",
                 no_galley=False,
-                out=a.mem_output,
+                out=out_for("mem"),
             )
         )
 
     if "ablation" in benches:
+        # TODO: transform this environment into a runner parameter
+        # let ablation controll fusion/no-fusion
+        os.environ.pop("FUSE", None)
+        banner(
+            "ablation",
+            n=512,
+            dens=0.1,
+            threads=max(int(x) for x in a.threads.split(",")),
+            reps=a.reps,
+            repeat=a.repeat,
+        )
         run_ablation(
             types.SimpleNamespace(
                 n=512,
@@ -138,10 +211,15 @@ def main():
                 threads=max(int(x) for x in a.threads.split(",")),
                 reps=a.reps,
                 repeat=a.repeat,
-                output=a.ablation_output,
+                output=out_for("ablation"),
             )
         )
-    total_time(f"Experiments ran for: {int(time.perf_counter() - start)}")
+
+    total_time(time.perf_counter() - start)
+
+    if a.summary is True:
+        # TODO: write all parameters into a file called summary.txt
+        pass
 
 
 if __name__ == "__main__":

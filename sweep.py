@@ -5,6 +5,8 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BENCH = HERE
+
+ORACLE_CACHE = os.environ.get("PRISMA_CACHE_DIR", "/tmp/prisma-bench/dense-data")
 sys.path.insert(0, BENCH)
 from common import mtx_tns as mt
 
@@ -390,6 +392,30 @@ def oracle_of(e, dense):
     return np.asarray(np.einsum(e["einsum"], *dense, optimize=True), float).ravel()
 
 
+def cached_oracle(e, dense, N, D, seed=7):
+    # oracle_of, cached on disk by (slug, N, density, seed).
+    if os.environ.get("PRISMA_NO_CACHE"):
+        return oracle_of(e, dense)
+    key = f"{e['slug']}_N{N}_d{D}_s{seed}"
+    npy = os.path.join(ORACLE_CACHE, key + ".npy")
+    sigp = os.path.join(ORACLE_CACHE, key + ".sig")
+    sig = ",".join(f"{float(a.sum()):.10e}" for a in dense)
+    try:
+        if os.path.exists(npy) and os.path.exists(sigp) and open(sigp).read() == sig:
+            return np.load(npy)
+    except Exception:
+        pass  # unreadable/corrupt cache -> recompute
+    ref = oracle_of(e, dense)
+    try:
+        os.makedirs(ORACLE_CACHE, exist_ok=True)
+        np.save(npy, ref)
+        with open(sigp, "w") as f:
+            f.write(sig)
+    except Exception:
+        pass  # non-writable cache dir -> still return the fresh result
+    return ref
+
+
 def read_exprs(path):
     out = []
     for line in open(path):
@@ -548,7 +574,9 @@ def run_sweep(a):
     pstore = _load_store(prisma_json) if save_plans else {}
     gstore = _load_store(galley_json) if save_plans else {}
 
-    f = open(a.out, "w", newline="")
+    output_file = a.out
+    os.makedirs(os.path.dirname(os.path.abspath(output_file)), exist_ok=True)
+    f = open(output_file, "w", newline="")
     w = csv.writer(f)
     f.write(f"# {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
     w.writerow(
@@ -589,7 +617,7 @@ def run_sweep(a):
                 dd = os.path.join(a.datadir, f"{e['slug']}_N{N}_d{d}")
                 os.makedirs(dd, exist_ok=True)
                 dense = gen_inputs(dd, e, N, d)
-                ref = oracle_of(e, dense) if check else None
+                ref = cached_oracle(e, dense, N, d) if check else None
                 for m in modes:
                     for th in THS:
                         if not will_run(e, m):
@@ -752,7 +780,7 @@ def run_sweep(a):
                             e["name"], e["einsum"], m, N, d, th, best, mem_mb, status
                         )
     f.close()
-    print("-> " + a.out)
+    print("-> " + output_file)
     if pstore:
         print(f"-> {prisma_json}  ({len(pstore)} prisma plans)")
     if gstore:
