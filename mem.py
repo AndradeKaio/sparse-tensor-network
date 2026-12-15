@@ -250,16 +250,21 @@ def run(
                     # rerun the cell once per Cohen sketch size; tag the row cohen@<k>
                     for k in cohen_ks:
                         r = run_prisma(
-                            DATADIR, expression, est, nthreads, timeout, reps, cohen_k=k
+                            DATADIR, expression, est, nthreads, timeout, reps,
+                            cohen_k=k,
                         )
                         r["estimator"] = f"cohen@{k}"
                         runs.append(("prisma", r))
                 else:
-                    r = run_prisma(DATADIR, expression, est, nthreads, timeout, reps)
+                    r = run_prisma(
+                        DATADIR, expression, est, nthreads, timeout, reps
+                    )
                     r["estimator"] = est
                     runs.append(("prisma", r))
         if "galley" in modes:
-            g = run_galley(DATADIR, expression, max(A.shape), nthreads, timeout, reps)
+            g = run_galley(
+                DATADIR, expression, max(A.shape), nthreads, timeout, reps
+            )
             g["estimator"] = ""
             runs.append(("galley", g))
 

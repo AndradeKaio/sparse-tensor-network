@@ -135,8 +135,6 @@ def _mem_kb(stderr_text):
 
 import build_baskets as SA  # ensure_basket() + gen_configs (uses $SPARSEAUTO_FRAMEWORK)
 
-# Which (einsum, format) cells SparseAuto can run = those with a basket. Populated by a
-# pre-pass in main() that lazily builds a basket per expression via the cloned framework.
 SPARSEAUTO_SUPPORTED = set()
 SPARSEAUTO_BASKET_TIMEOUT = int(os.environ.get("SPARSEAUTO_BASKET_TIMEOUT", "900"))
 
@@ -229,7 +227,15 @@ def run_galley(datadir, einsum, N, th, reps, timeout=1800):
     try:
         pr = subprocess.run(
             _wrap(
-                [JULIA, f"--threads={th}", GALLEY, datadir, einsum, str(N), str(reps)]
+                [
+                    JULIA,
+                    f"--threads={th}",
+                    GALLEY,
+                    datadir,
+                    einsum,
+                    str(N),
+                    str(reps),
+                ]
             ),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -307,7 +313,7 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
     variant = "par" if th > 1 else "ser"
     cpp_path = os.path.join(datadir, f"sa_{variant}.cpp")
     bin_path = os.path.join(datadir, f"sa_{variant}")
-    plan_path = os.path.join(datadir, "sa_plan_ms.txt")  # optimizer time, per cell
+    plan_path = os.path.join(datadir, "sa_plan_ms.txt")
     if not os.path.exists(bin_path):
         ok, st = SA.ensure_basket(einsum, fmt, timeout=SPARSEAUTO_BASKET_TIMEOUT)
         if not ok:
@@ -626,7 +632,12 @@ def run_sweep(a):
                             continue  # galley is single-threaded; run it once only
                         if m == "galley":
                             R, ts, st, mem, plan_ms = run_galley(
-                                dd, e["einsum"], N, th, a.reps, a.timeout
+                                dd,
+                                e["einsum"],
+                                N,
+                                th,
+                                a.reps,
+                                a.timeout,
                             )
                             pstr = "galley"
                             triples = [(0.0, t, t) for t in ts]  # no symbolic phase
@@ -662,7 +673,12 @@ def run_sweep(a):
                                         )
                         elif m == "taco":
                             R, triples, st, mem = run_taco(
-                                dd, e["einsum"], N, th, a.reps, a.timeout
+                                dd,
+                                e["einsum"],
+                                N,
+                                th,
+                                a.reps,
+                                a.timeout,
                             )
                             pstr = "taco"
                             plan_ms = ""

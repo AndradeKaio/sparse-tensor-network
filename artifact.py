@@ -25,7 +25,7 @@ from mem import run_mem
 from sweep import run_sweep
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT_DIR = os.environ.get("OUT_DIR", HERE)
+OUT_DIR = os.environ.get("OUT_DIR", os.path.join(HERE, "results"))
 
 
 def total_time(elapsed):
@@ -83,12 +83,6 @@ def main():
         action="store_true",
         help="enables prisma fusion analysis and transformation",
     )
-    ap.add_argument(
-        "--repeat",
-        type=int,
-        default=3,
-        help="ablation: process re-launches per cell (min taken, cuts cross-run noise)",
-    )
     # input files
     ap.add_argument(
         "--expressions",
@@ -103,8 +97,9 @@ def main():
     # output files (default under OUT_DIR so a mounted volume receives them)
     ap.add_argument(
         "--output",
-        default=os.path.join(OUT_DIR, "_results.csv"),
-        help="output file with `benchmark` results",
+        default=None,
+        help="output file with `benchmark` results "
+        "(default: results/<benchmark>_results.csv)",
     )
     ap.add_argument(
         "--summary",
@@ -119,7 +114,7 @@ def main():
     # A relative --output is resolved under OUT_DIR (the mounted volume), not the
     # container's working directory -- so `--output results.csv` and the default both
     # land in the mount. Only an absolute path escapes it.
-    if not os.path.isabs(a.output):
+    if a.output and not os.path.isabs(a.output):
         a.output = os.path.join(OUT_DIR, os.path.basename(a.output))
 
     # enables fusion across all benchmarks
@@ -127,18 +122,21 @@ def main():
         os.environ["FUSE"] = "1"
 
     os.makedirs(OUT_DIR, exist_ok=True)
+    dest = a.output or os.path.join(OUT_DIR, "<benchmark>_results.csv")
     print(
         f"prisma benchmark suite -> running {benches}  "
-        f"(fusion {'on' if a.fuse else 'off'}, results -> {a.output})",
+        f"(fusion {'on' if a.fuse else 'off'}, results -> {dest})",
         flush=True,
     )
     start = time.perf_counter()
 
     def out_for(name):
-        if len(benches) <= 1:
-            return a.output
-        base, ext = os.path.splitext(a.output)
-        return f"{base}_{name}{ext}"
+        if a.output:
+            if len(benches) <= 1:
+                return a.output
+            base, ext = os.path.splitext(a.output)
+            return f"{base}_{name}{ext}"
+        return os.path.join(OUT_DIR, f"{name}_results.csv")
 
     if "sweep" in benches:
         banner(
@@ -202,7 +200,6 @@ def main():
             dens=0.1,
             threads=max(int(x) for x in a.threads.split(",")),
             reps=a.reps,
-            repeat=a.repeat,
         )
         run_ablation(
             types.SimpleNamespace(
@@ -210,8 +207,9 @@ def main():
                 dens=0.1,
                 threads=max(int(x) for x in a.threads.split(",")),
                 reps=a.reps,
-                repeat=a.repeat,
+                check=a.check,
                 output=out_for("ablation"),
+                modes=a.modes,
             )
         )
 

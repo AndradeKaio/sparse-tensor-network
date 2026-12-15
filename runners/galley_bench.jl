@@ -67,7 +67,7 @@ end
 ctx = galley_scheduler(verbose = false, cache = true)
 run1() = compute(query; ctx = ctx)
 
-run1(); run1()                                               # warm + cache (compile)
+run1(); run1()                                               # JIT compile + plan cache
 
 # ---- galley optimizer (planning) time ---------------------------------------
 # A warm verbose re-plan (JIT already paid above); parse the reported opt time

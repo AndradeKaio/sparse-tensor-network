@@ -128,9 +128,6 @@ int main(int argc, char** argv){{
 {block}
   stmt = stmt.concretize();
   A.compile(stmt);
-  A.assemble();
-{execute_warm}
-{dump}
   for (int r=0;r<K;++r){{
 {reissue}
     double ta=now_ms();
@@ -141,6 +138,7 @@ int main(int argc, char** argv){{
     double tcom=now_ms()-tc;
     std::printf("%.4f %.4f %.4f\n", tsym, tcom, tsym+tcom);
   }}
+{dump}
 }}
 """
 
@@ -206,7 +204,6 @@ def gen_cpp(einsum, fmt, datadir, N, nthreads=1):
         outfmt=outfmt,
         block=block,
         dump=dump,
-        execute_warm="  " + execute.strip().replace("\n", "\n  "),
         reissue=reissue,
         execute=ind(execute),
     )

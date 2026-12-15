@@ -2,6 +2,7 @@
 #include "taco.h"
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -144,16 +145,10 @@ int main(int argc, char **argv) {
   try {
     o.compile();
     o.assemble();
-    o.compute(); // warmup (also fills the result we write)
   } catch (std::exception &e) {
     std::fprintf(stderr, "taco: cannot lower this contraction: %s\n", e.what());
     return 2;
   }
-
-  const double *vals = (const double *)o.getStorage().getValues().getData();
-  std::ofstream of(dir + "/R_taco.bin", std::ios::binary);
-  of.write((const char *)vals, (size_t)osz * 8);
-  of.close();
 
   for (int r = 0; r < K; ++r) {
     o.setNeedsAssemble(true);
@@ -165,5 +160,10 @@ int main(int argc, char **argv) {
     double t2 = now_ms();
     std::printf("%.4f %.4f %.4f\n", t1 - t0, t2 - t1, t2 - t0);
   }
+
+  const double *vals = (const double *)o.getStorage().getValues().getData();
+  std::ofstream of(dir + "/R_taco.bin", std::ios::binary);
+  of.write((const char *)vals, (size_t)osz * 8);
+  of.close();
   return 0;
 }
