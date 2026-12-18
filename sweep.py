@@ -1,14 +1,30 @@
 #!/usr/bin/env python3
-import os, sys, re, csv, json, tempfile, argparse, subprocess
+import os, sys, re, csv, json, tempfile, argparse, subprocess, time
 from datetime import datetime
 import numpy as np
+from common import mtx_tns as mt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BENCH = HERE
+RUN = os.environ.get("RUN_PRISMA", os.path.join(HERE, "build", "einsum_run_prisma"))
+LLVM_LIB = os.environ.get("LLVM_LIB", "/usr/lib/llvm-21/lib")
+GALLEY = os.environ.get("RUN_GALLEY", os.path.join(HERE, "runners", "galley_bench.jl"))
+JULIA = os.environ.get("JULIA", "julia")
+TACO = os.environ.get("RUN_TACO", os.path.join(HERE, "build", "taco_runner"))
+SPARSEAUTO_LIB = os.environ.get("SPARSEAUTO_LIB", "/tmp/SparseLNR/build/lib")
+SPLNR_BUILD = os.path.dirname(SPARSEAUTO_LIB)
+SPLNR_ROOT = os.path.dirname(SPLNR_BUILD)
+SPARSEAUTO_DIR = os.path.join(HERE, "runners", "sparseauto")
+SPARSEAUTO_SCHED = os.path.join(SPARSEAUTO_DIR, "sched.py")
+sys.path.insert(0, SPARSEAUTO_DIR)
+import build_baskets as SA  # ensure_basket() + gen_configs; needs SPARSEAUTO_DIR on path
 
+
+SPARSEAUTO_SUPPORTED = set()
+SPARSEAUTO_BASKET_TIMEOUT = int(os.environ.get("SPARSEAUTO_BASKET_TIMEOUT", "900"))
+MEMWRAP = os.path.join(HERE, "common/memwrap.py")
 ORACLE_CACHE = os.environ.get("PRISMA_CACHE_DIR", "/tmp/prisma-bench/dense-data")
 sys.path.insert(0, BENCH)
-from common import mtx_tns as mt
 
 try:
     sys.path.insert(0, os.path.join(HERE, "common", "plans"))
@@ -102,21 +118,6 @@ def _load_store(path):
     return {}
 
 
-RUN = os.environ.get("RUN_PRISMA", os.path.join(HERE, "build", "einsum_run_prisma"))
-LLVM_LIB = os.environ.get("LLVM_LIB", "/usr/lib/llvm-21/lib")
-GALLEY = os.environ.get("RUN_GALLEY", os.path.join(HERE, "runners", "galley_bench.jl"))
-JULIA = os.environ.get("JULIA", "julia")
-TACO = os.environ.get("RUN_TACO", os.path.join(HERE, "build", "taco_runner"))
-SPARSEAUTO_LIB = os.environ.get("SPARSEAUTO_LIB", "/tmp/SparseLNR/build/lib")
-SPLNR_BUILD = os.path.dirname(SPARSEAUTO_LIB)
-SPLNR_ROOT = os.path.dirname(SPLNR_BUILD)
-SPARSEAUTO_DIR = os.path.join(HERE, "runners", "sparseauto")
-SPARSEAUTO_SCHED = os.path.join(SPARSEAUTO_DIR, "sched.py")
-sys.path.insert(0, SPARSEAUTO_DIR)
-
-MEMWRAP = os.path.join(HERE, "common/memwrap.py")
-
-
 def _wrap(cmd):
     """Prefix a command with memwrap so its peak RSS is reported on stderr."""
     return [sys.executable, MEMWRAP, *cmd]
@@ -131,12 +132,6 @@ def _mem_kb(stderr_text):
             except (IndexError, ValueError):
                 return None
     return None
-
-
-import build_baskets as SA  # ensure_basket() + gen_configs (uses $SPARSEAUTO_FRAMEWORK)
-
-SPARSEAUTO_SUPPORTED = set()
-SPARSEAUTO_BASKET_TIMEOUT = int(os.environ.get("SPARSEAUTO_BASKET_TIMEOUT", "900"))
 
 
 def _splnr_compile(cpp_path, bin_path):
@@ -315,7 +310,9 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
     bin_path = os.path.join(datadir, f"sa_{variant}")
     plan_path = os.path.join(datadir, "sa_plan_ms.txt")
     if not os.path.exists(bin_path):
+        _t0 = time.perf_counter()
         ok, st = SA.ensure_basket(einsum, fmt, timeout=SPARSEAUTO_BASKET_TIMEOUT)
+        enum_ms = (time.perf_counter() - _t0) * 1000.0
         if not ok:
             return (
                 None,
@@ -347,9 +344,14 @@ def run_sparseauto(datadir, einsum, fmt, N, th, reps, timeout=1800):
         if not sp.stdout.strip():
             return None, [], "unsupported", "", None
         m = re.search(r"PICK_MS\s+([\d.]+)", sp.stderr)
-        if m:
-            with open(plan_path, "w") as f:
-                f.write(m.group(1))
+        pick_ms = float(m.group(1)) if m else 0.0
+        with open(plan_path, "w") as f:
+            f.write(f"{enum_ms + pick_ms:.4f}")
+        with open(os.path.join(datadir, "sa_plan_breakdown.txt"), "w") as f:
+            f.write(
+                f"status={st} enum_ms={enum_ms:.4f} select_ms={pick_ms:.4f} "
+                f"total_ms={enum_ms + pick_ms:.4f}"
+            )
         with open(cpp_path, "w") as f:
             f.write(sp.stdout)
         try:

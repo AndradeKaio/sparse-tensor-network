@@ -14,9 +14,7 @@ guard), so each timed rep first re-issues the tensor assignment(s) to reset the 
 import os, sys, re, glob, contextlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_FRAMEWORK = os.path.join(
-    HERE, "sparseauto_schedules", "framework"
-)
+DEFAULT_FRAMEWORK = os.path.join(HERE, "sparseauto_schedules", "framework")
 FRAMEWORK = os.environ.get("SPARSEAUTO_FRAMEWORK", DEFAULT_FRAMEWORK)
 # gen_configs (this dir) + src.* (the framework) are imported inside the functions that
 # use them: a local import is immune to an import-sorter hoisting it above these paths.
@@ -144,13 +142,13 @@ int main(int argc, char** argv){{
 
 # result dump for the oracle check: a sparse output is densified into Ad first,
 # since the oracle reads R_sparselnr.bin as a dense N^k array of doubles.
-_DUMP_DENSE = r'''  {{ std::ofstream of(dir+"/R_sparselnr.bin", std::ios::binary);
-     of.write((const char*)A.getTacoTensorT()->vals, (size_t){osz}*8); }}'''
-_DUMP_SPARSE = r'''  Tensor<double> Ad("Ad", {{{outdims}}}, Format{{{densefmt}}});
+_DUMP_DENSE = r"""  {{ std::ofstream of(dir+"/R_sparselnr.bin", std::ios::binary);
+     of.write((const char*)A.getTacoTensorT()->vals, (size_t){osz}*8); }}"""
+_DUMP_SPARSE = r"""  Tensor<double> Ad("Ad", {{{outdims}}}, Format{{{densefmt}}});
   Ad({outvars}) = A({outvars});
   Ad.evaluate();
   {{ std::ofstream of(dir+"/R_sparselnr.bin", std::ios::binary);
-     of.write((const char*)Ad.getTacoTensorT()->vals, (size_t){osz}*8); }}'''
+     of.write((const char*)Ad.getTacoTensorT()->vals, (size_t){osz}*8); }}"""
 
 
 LAST_PICK_MS = 0.0  # time of the last schedule selection (the SparseAuto optimizer)
@@ -172,7 +170,20 @@ def gen_cpp(einsum, fmt, datadir, N, nthreads=1):
     lhs = einsum.split("->")[0].split(",")
     out = einsum.split("->")[1]
     idxs = sorted(set(ch for ch in einsum if ch.isalpha()))
-    names = list(c.expr)  # op{k} -> config tensor name (B,C,D,...)
+    _al = next((ln for ln in block.splitlines() if _ASSIGN.match(ln)), "")
+    _rhs = _al.split("=", 1)[1] if "=" in _al else ""
+    _acc = [
+        (m.group(1), re.sub(r"[\s,]+", "", m.group(2)))
+        for m in re.finditer(r"([A-Za-z_]\w*)\(([^)]*)\)", _rhs)
+    ]
+    names, _used = [], [False] * len(_acc)
+    for k in range(len(lhs)):
+        pick = chr(ord("B") + k)  # fallback if no access matches (keeps old behaviour)
+        for a in range(len(_acc)):
+            if not _used[a] and _acc[a][1] == lhs[k]:
+                pick, _used[a] = _acc[a][0], True
+                break
+        names.append(pick)
     loads = "\n".join(
         f'  Tensor<double> {names[k]} = saload::load(dir,{k},"{lhs[k]}","{names[k]}");'
         for k in range(len(lhs))
@@ -191,9 +202,12 @@ def gen_cpp(einsum, fmt, datadir, N, nthreads=1):
     outdims = ", ".join(str(N) for _ in out)
     osz = N ** len(out)
     if "s" in out_levels:
-        dump = _DUMP_SPARSE.format(outdims=outdims, osz=osz,
-                                   densefmt=", ".join("Dense" for _ in out),
-                                   outvars=", ".join(out))
+        dump = _DUMP_SPARSE.format(
+            outdims=outdims,
+            osz=osz,
+            densefmt=", ".join("Dense" for _ in out),
+            outvars=", ".join(out),
+        )
     else:
         dump = _DUMP_DENSE.format(osz=osz)
 

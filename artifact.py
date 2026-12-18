@@ -21,6 +21,7 @@ import time
 import types
 
 from ablation import run_ablation
+from blas import run_blas
 from mem import run_mem
 from sweep import run_sweep
 
@@ -57,7 +58,7 @@ def main():
         default="true",
         help="galley runs single thread, skip multithread runs",
     )
-    ap.add_argument("--reps", type=int, default=10)
+    ap.add_argument("--reps", type=int, default=15)
     ap.add_argument("--modes", default="prisma,galley,taco,sparseauto")
     ap.add_argument("--check", default="true")
     ap.add_argument(
@@ -210,6 +211,17 @@ def main():
                 check=a.check,
                 output=out_for("ablation"),
                 modes=a.modes,
+            )
+        )
+
+    if "blas" in benches:
+        bt = a.threads if a.threads != "1,8,16" else "16"
+        bd = a.dens if a.dens != "0.1,0.01,0.001" else "0.001"
+        bs = a.sizes if a.sizes != "128,256,512" else "512,1024,2048,4096,8192"
+        banner("blas", sizes=bs, threads=bt, dens=bd, reps=a.reps)
+        run_blas(
+            types.SimpleNamespace(
+                sizes=bs, threads=bt, dens=bd, reps=a.reps, output=out_for("blas")
             )
         )
 

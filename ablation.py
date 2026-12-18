@@ -44,13 +44,13 @@ def run_sparseauto(einsum, outdir, fmt, N, reps, threads=16):
 # name, einsum, per-operand formats
 CANDIDATES = [
     ("SDDMM-SpMM", "ij,ik,jk,jl->il", "ds,dd,dd,dd"),
-    ("SpMM-SpMM", "ij,jk,kl->il", "ds,dd,dd"),
+    ("SpMM-GEMM", "ij,jk,kl->il", "ds,dd,dd"),
+    ("SpMM-GEMM-i", "ij,ik,kl->jl", "ds,dd,dd"),
     ("SDDMM-SpMM-SpMM", "ij,ik,jk,jl,lm->im", "ds,dd,dd,dd,dd"),
-    ("SpMM-GEMM", "ij,ik,kl->jl", "ds,dd,dd"),
     ("SpMM-GEMM-GEMM", "ij,ik,kl,lm->jm", "ds,dd,dd,dd"),
     ("chain3", "ij,jk,kl->il", "ds,ds,ds"),
     ("chain4", "ij,jk,kl,lm->im", "ds,ds,ds,ds"),
-    ("chain5", "il,ij,jk,kl->il", "ss,dd,dd,dd"),
+    ("chain5", "ij,jk,kl,lm->im", "ds,dd,dd,dd"),
     ("SDDMM-SpMM-had", "ik,kj,kj,jl->il", "ds,dd,dd,dd"),
     ("TTMc-3D", "ikl,lj,kj,jm->im", "dss,dd,dd,dd"),
 ]
@@ -60,7 +60,7 @@ CONFIGS = [
     ("parallel",),  # + parallelization
     ("blas", "parallel"),  # + library offload only (no fusion)
     ("fusion", "parallel"),  # + fusion only
-    ("fusion", "blas", "parallel"),  # + fusion and offload
+    # ("fusion", "blas", "parallel"),  # + fusion and offload
 ]
 
 
@@ -74,7 +74,7 @@ def env_for(passes, threads):
         th = threads
     else:
         env["PRISMA_SERIAL"] = "1"
-        th = 1
+        th = 16
     if "fusion" in passes:
         env["FUSE"] = "1"
     if "blas" not in passes:
@@ -137,7 +137,12 @@ def _avg_triple(triples):  # mean of (symbolic, compute, total) over the reps
 
 def run_once(einsum, outdir, passes, reps, threads):
     extra, th = env_for(passes, threads)
-    env = {**os.environ, "OMP_NUM_THREADS": str(th), "NO_RESULT": "1"}
+    env = {
+        **os.environ,
+        "OMP_NUM_THREADS": str(th),
+        "OPENBLAS_NUM_THREADS": str(th),
+        "NO_RESULT": "1",
+    }
     for k in ("FUSE", "NO_BLAS", "PRISMA_SERIAL"):
         env.pop(k, None)  # each config's flags come only from env_for, not ambient
     env.update(extra)
@@ -178,7 +183,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=int(_env1("N", "512")))
     ap.add_argument("--dens", type=float, default=float(_env1("DENS", "0.1")))
-    ap.add_argument("--threads", type=int, default=int(_env1("THREADS", "8")))
+    ap.add_argument("--threads", type=int, default=int(_env1("THREADS", "16")))
     ap.add_argument("--reps", type=int, default=int(_env1("REPS", "8")))
     ap.add_argument(
         "--check",
@@ -297,11 +302,6 @@ def run_ablation(a):
                 # per-run log, flushed so it streams live (sweep style)
                 print(f"  {compiler:11}{opt:22}th={th!s:<3}{result}", flush=True)
 
-            emit(
-                "sparseauto",
-                "baseline",
-                run_sparseauto(einsum, d, fmts, a.n, a.reps, 1),
-            )
             emit(
                 "sparseauto",
                 "baseline",
