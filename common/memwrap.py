@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import ctypes
 import os
 import signal
 import sys
@@ -14,6 +15,12 @@ if pid == 0:
         os.setpgrp()
     except OSError:
         pass
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGKILL)
+    except Exception:
+        pass
+    if os.getppid() == 1:
+        os._exit(1)
     try:
         os.execvp(cmd[0], cmd)
     except OSError as e:
