@@ -167,8 +167,12 @@ def plot_blas(blas_results, output="blas", title=None, warmup=5, aggregation="me
     xcat = [f"{v:g}" for v in sorted(agg[xcol].dropna().unique())]
     agg["xc"] = agg[xcol].map(lambda v: f"{v:g}")
 
-    COLORS = {"fusion": "#0072B2", "blas": "#009E73", "sparseauto": "#800080"}
-    NAMES = {"sparseauto": "SparseAuto", "fusion": "Fusion", "blas": "BLAS"}
+    COLORS = {"fusion": "#0072B2", "blas": "#009E73", "sparseauto": "#CC79A7"}
+    NAMES = {
+        "sparseauto": "SparseAuto",
+        "fusion": "Prisma+Parallel+Fusion",
+        "blas": "Prisma+Parallel+BLAS",
+    }
     PATTERNS = ["", "/", "x", ".", "\\", "+"]
     thread_list = sorted(agg["threads"].dropna().unique())
     pat = {th: PATTERNS[i % len(PATTERNS)] for i, th in enumerate(thread_list)}
@@ -232,6 +236,215 @@ def plot_blas(blas_results, output="blas", title=None, warmup=5, aggregation="me
     print(f"-> {html}")
 
 
+def plot_mem(input, output="mem", title=None, cohen_k=2048, **_):
+    skip = 0
+    with open(input) as fh:
+        for ln in fh:
+            if ln.startswith("#"):
+                skip += 1
+            else:
+                break
+    df = pd.read_csv(input, skiprows=skip)
+    df = df[df["status"] == "ok"].copy()
+    df["peak_rss_mb"] = pd.to_numeric(df["peak_rss_mb"], errors="coerce")
+    df["dimensions"] = pd.to_numeric(df["dimensions"], errors="coerce")
+
+    def contender(r):
+        if r["compiler"] == "galley":
+            return "galley"
+        est = str(r["estimator"])
+        if est.startswith("cohen"):
+            k = est.split("@", 1)[1] if "@" in est else None
+            return "prisma-cohen" if (k is None or k == str(cohen_k)) else None
+        return f"prisma-{est}"
+
+    df["contender"] = df.apply(contender, axis=1)
+    piv = {
+        (r["name"], r["contender"]): r["peak_rss_mb"] / 1024 for _, r in df.iterrows()
+    }
+
+    def cohen_key(m):
+        v = piv.get((m, "prisma-cohen"))
+        return float("inf") if v is None or v != v else v
+
+    mats = sorted(df["name"].unique(), key=cohen_key)
+
+    SERIES = [
+        ("galley", "Galley", "#E69F00", "rgba(230,159,0,0.30)"),
+        ("prisma-dc", "Prisma[DCB]", "#0072B2", "rgba(0,114,178,0.30)"),
+        ("prisma-cohen", "Prisma[Cohen]", "#009E73", "rgba(0,158,115,0.30)"),
+    ]
+    fig = go.Figure()
+    for key, label, color, fillc in SERIES:
+        if not any((m, key) in piv for m in mats):
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=mats,
+                y=[piv.get((m, key)) for m in mats],
+                mode="lines",
+                name=label,
+                connectgaps=False,
+                fill="tozeroy",
+                line=dict(color=color, width=2.2),
+                fillcolor=fillc,
+            )
+        )
+    fig.update_layout(
+        title=title if title else "",
+        template="plotly_white",
+        width=900,
+        height=480,
+        margin=dict(l=70, r=20, t=30, b=110),
+        legend=dict(
+            orientation="v",
+            xanchor="left",
+            x=0.02,
+            yanchor="top",
+            y=0.98,
+            bgcolor="rgba(255,255,255,0.85)",
+            bordercolor="#ccc",
+            borderwidth=1,
+        ),
+    )
+    fig.update_xaxes(
+        title_text=None,
+        type="category",
+        categoryorder="array",
+        categoryarray=mats,
+        tickangle=-40,
+        range=[-0.2, len(mats) - 0.8],
+        **BOX,
+    )
+    fig.update_yaxes(title_text="peak memory (GB, log)", type="log", **BOX)
+    html = f"{output}.html"
+    fig.write_html(html)
+    try:
+        fig.show()
+        fig.write_image(f"{output}.svg")
+    except Exception as e:
+        print(f"[svg skipped: {e} — `pip install kaleido` to enable]")
+    print(f"-> {html}")
+
+
+def plot_sweep(
+    input,
+    output="sweep",
+    title=None,
+    warmup=5,
+    aggregation="mean",
+    size=512,
+    density=0.01,
+    threads=16,
+    metric="compute",
+    **_,
+):
+    df = pd.read_csv(input, comment="#")
+    df = df[df["status"] == "ok"].copy()
+    df["N"] = df["dimensions"].str.extract(r"=(\d+)").astype(int)
+    df[metric] = pd.to_numeric(df[metric], errors="coerce")
+    df = df[
+        (df["N"] == size)
+        & (df["density"].sub(density).abs() < 1e-9)
+        & (df["run"] >= warmup)
+        # & (df[metric] >= 0)
+    ]
+    # galley runs single-threaded; use its 1-thread data, others at the slice threads
+    df = df[
+        ((df["compiler"] != "galley") & (df["threads"] == threads))
+        | ((df["compiler"] == "galley") & (df["threads"] == 1))
+    ]
+    agg = df.groupby(["name", "compiler"])[metric].agg(aggregation).reset_index()
+    piv = {(r["name"], r["compiler"]): r[metric] / 1000 for _, r in agg.iterrows()}
+
+    from collections import defaultdict
+
+    vals = defaultdict(list)
+    for (nm, _c), v in piv.items():
+        if v is not None and v == v:
+            vals[nm].append(v)
+    kmean = {k: sum(vs) / len(vs) for k, vs in vals.items()}
+    INF = float("inf")
+    allk = sorted(df["name"].unique())
+    CYCLIC = ["dbl-cycle", "storcycle", "triangle"]
+    cyc = sorted((k for k in allk if k in CYCLIC), key=lambda k: kmean.get(k, INF))
+    non = sorted((k for k in allk if k not in CYCLIC), key=lambda k: kmean.get(k, INF))
+    kernels = cyc + non
+
+    ENGINES = [
+        ("prisma", "Prisma", "#009E73"),
+        ("sparseauto", "SparseAuto", "#CC79A7"),
+        ("galley", "Galley", "#0072B2"),
+        ("taco", "TACO", "#D55E00"),
+    ]
+
+    present = {}
+    for k in kernels:
+        present[k] = [
+            e for e in ENGINES if (vv := piv.get((k, e[0]))) is not None and vv == vv
+        ]
+    base = {k: i for i, k in enumerate(kernels)}
+    w = 0.8 / len(ENGINES)
+    fig = go.Figure()
+    for e in ENGINES:
+        key, label, color = e
+        xs, ys = [], []
+        for k in kernels:
+            pres = present[k]
+            if e not in pres:
+                continue
+            xs.append(base[k] + (pres.index(e) - (len(pres) - 1) / 2.0) * w)
+            ys.append(piv[(k, key)])
+        if not xs:
+            continue
+        fig.add_trace(
+            go.Bar(
+                x=xs,
+                y=ys,
+                width=w,
+                name=label,
+                marker_color=color,
+                marker_line=dict(color="white", width=0.4),
+            )
+        )
+    fig.update_layout(
+        title=title if title else "",
+        barmode="overlay",
+        template="plotly_white",
+        width=1100,
+        height=480,
+        margin=dict(l=70, r=20, t=30, b=10),
+        legend=dict(
+            orientation="v",
+            xanchor="left",
+            x=0.02,
+            yanchor="top",
+            y=0.98,
+            bgcolor="rgba(255,255,255,0.85)",
+            bordercolor="#ccc",
+            borderwidth=1,
+        ),
+    )
+    fig.update_xaxes(
+        title_text=None,
+        tickmode="array",
+        tickvals=list(base.values()),
+        ticktext=kernels,
+        tickangle=-40,
+        range=[-0.5, len(kernels) - 0.5],
+        **BOX,
+    )
+    fig.update_yaxes(title_text=f"{metric} (s, {aggregation}, log)", type="log", **BOX)
+    html = f"{output}.html"
+    fig.write_html(html)
+    try:
+        fig.show()
+        fig.write_image(f"{output}.svg")
+    except Exception as e:
+        print(f"[svg skipped: {e} — `pip install kaleido` to enable]")
+    print(f"-> {html}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="plot figures from the prisma benchmark")
     ap.add_argument(
@@ -259,6 +472,15 @@ def main():
         default="mean",
         help="how to aggregate the kept reps of each config",
     )
+    ap.add_argument("--size", type=int, default=512, help="sweep slice: dimension N")
+    ap.add_argument("--density", type=float, default=0.01, help="sweep slice: density")
+    ap.add_argument("--threads", type=int, default=16, help="sweep slice: thread count")
+    ap.add_argument(
+        "--metric",
+        choices=["compute", "total"],
+        default="compute",
+        help="sweep: time column to plot (compute=numeric only, total=full)",
+    )
     a = ap.parse_args()
     out = a.output or a.figure
 
@@ -278,6 +500,20 @@ def main():
             title=a.title,
             warmup=int(a.warmup),
             aggregation=a.aggregation,
+        )
+    elif a.figure == "mem":
+        plot_mem(a.input, out, title=a.title)
+    elif a.figure == "sweep":
+        plot_sweep(
+            a.input,
+            out,
+            title=a.title,
+            warmup=int(a.warmup),
+            aggregation=a.aggregation,
+            size=a.size,
+            density=a.density,
+            threads=a.threads,
+            metric=a.metric,
         )
 
 
