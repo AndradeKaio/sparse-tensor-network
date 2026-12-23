@@ -130,6 +130,7 @@ struct Args {
   int threads = 1;
   bool verify = false;
   bool show_times = false;
+  bool dump = false;
 };
 
 static Args parse_args(int argc, char *argv[]) {
@@ -165,6 +166,8 @@ static Args parse_args(int argc, char *argv[]) {
       a.verify = true;
     else if (f == "--show-times")
       a.show_times = true;
+    else if (f == "--dump")
+      a.dump = true;
   }
   return a;
 }
@@ -238,7 +241,9 @@ static KernelFn jit(mlir::ModuleOp mod,
   opts.transformer = transformer;
   if (tm)
     opts.jitCodeGenOptLevel = llvm::CodeGenOptLevel::Aggressive;
-  llvm::SmallVector<llvm::StringRef> libs{omp_path};
+  llvm::SmallVector<llvm::StringRef> libs;
+  if (std::ifstream(omp_path).good())
+    libs.push_back(omp_path);
   opts.sharedLibPaths = libs;
 
   auto created = mlir::ExecutionEngine::create(mod, opts);
@@ -403,6 +408,8 @@ int main(int argc, char *argv[]) {
   auto tree = planner.plan();
 
   auto cost_model = now_ms();
+  fprintf(stderr, "[prisma] cost=%.6g, plan_ms=%.4f\n", planner.cost(),
+          cost_model - parsing);
 
   // 4) convert inputs
   convert_inputs(tensors, formats);
@@ -425,6 +432,9 @@ int main(int argc, char *argv[]) {
   if (parallel)
     scheduling::parallelize(plan);
   scheduling::lower_assemble(plan, true, parallel);
+
+  if (a.dump)
+    plan.print();
 
   auto optimizations = now_ms();
 
@@ -482,16 +492,20 @@ int main(int argc, char *argv[]) {
     result_file.write((const char *)out.vals.data(), out.vals.size());
   }
   auto end = now_ms();
+  std::vector<std::pair<const char *, double>> phases = {
+      {"input parsing", parsing - start},
+      {"cost model", cost_model - parsing},
+      {"convert inputs", convert_inputs - cost_model},
+      {"optimization", optimizations - convert_inputs},
+      {"compilation", compilation - optimizations},
+      {"running", (running - compilation) / a.reps},
+      {"verify", end - running},
+  };
+  double total = 0;
+  for (const auto &[name, ms] : phases)
+    total += ms;
   if (a.show_times)
-    print_times({
-        {"input parsing", parsing - start},
-        {"cost model", cost_model - parsing},
-        {"convert inputs", convert_inputs - cost_model},
-        {"optimization", optimizations - convert_inputs},
-        {"compilation", compilation - optimizations},
-        {"running", running - compilation},
-        {"verify", end - running},
-    });
-  fprintf(stderr, "[prisma] end-to-end: %.4f ms\n", end - start);
+    print_times(phases);
+  fprintf(stderr, "[prisma] end-to-end: %.4f ms\n", total);
   return 0;
 }

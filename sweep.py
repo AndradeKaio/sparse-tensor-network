@@ -462,15 +462,35 @@ def read_exprs(path):
     return out
 
 
-def run_prisma_one(datadir, einsum, N, th, reps, extra_env, timeout=1800):
+def run_prisma_one(
+    datadir, einsum, formats, N, th, reps, extra_env, verify=True, timeout=1800
+):
     rbin = os.path.join(datadir, "R_prisma.bin")
     if os.path.exists(rbin):
         os.remove(rbin)
     e = env(th)
-    e.update(extra_env)
+    cmd = [
+        RUN,
+        "--data",
+        datadir,
+        "--expr",
+        einsum,
+        "--formats",
+        formats,
+        "--n",
+        str(N),
+        "--reps",
+        str(reps),
+        "--threads",
+        str(th),
+    ]
+    if verify:
+        cmd += ["--verify"]
+    if extra_env.get("ESTIMATOR") == "cohen":
+        cmd += ["--estimator", "cohen"]
     try:
         pr = subprocess.run(
-            _wrap([RUN, datadir, einsum, str(N), str(reps)]),
+            _wrap(cmd),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -694,10 +714,12 @@ def run_sweep(a):
                             R, triples, st, pstr, plan_ms, pcost, mem = run_prisma_one(
                                 dd,
                                 e["einsum"],
+                                ",".join(e["formats"]),
                                 N,
                                 th,
                                 a.reps,
                                 {**PRISMA_MODES[m], **est_env},
+                                check,
                                 a.timeout,
                             )
                             # capture prisma's plan once per (config, estimator)
