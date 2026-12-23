@@ -1,17 +1,11 @@
 #!/usr/bin/env python3
 """prisma benchmark suite entry point.
 
-Gathers all parameters and dispatches to one or more benchmarks via --benchmark
-(default: all of them). Each benchmark's logic lives in its own module and is
-exposed as a run_* function:
-  sweep    -> sweep.run_sweep        (synthetic einsum sweep across contenders)
-  mem      -> mem.run_mem            (SuiteSparse matrices; memory + estimators)
-  ablation -> ablation.run_ablation  (fusion vs no-fusion vs no-blas)
+sweep    -> sweep.run_sweep        (synthetic einsum sweep across contenders)
+mem      -> mem.run_mem            (SuiteSparse matrices: memory + estimators)
+ablation -> ablation.run_ablation  (fusion vs no-fusion vs no-blas)
+blas     -> blas.run_blas          (GEMM-like contractions: BLAS offload)
 
-Pass parameters as flags; under docker they go straight to this script, e.g.
-  docker run ... prisma-bench --benchmark sweep --modes prisma --sizes 128
-Outputs land under OUT_DIR (set to /out in the container) so a mounted volume
-receives the CSVs.
 """
 
 import argparse
@@ -42,12 +36,43 @@ def banner(name, **params):
     print(f"\n{line}\n== Running [{name}]   {kv}\n{line}", flush=True)
 
 
+def write_summary(path, args, runs, elapsed):
+    """Record the run so a results directory is self-describing: the derived env,
+    the top-level flags, and -- per benchmark -- the effective namespace it was
+    actually called with (each benchmark takes a different set of flags)."""
+    import datetime
+
+    d, rem = divmod(int(elapsed), 86400)
+    h, rem = divmod(rem, 3600)
+    m, s = divmod(rem, 60)
+    lines = [
+        "# prisma benchmark suite run summary",
+        f"timestamp  = {datetime.datetime.now().isoformat(timespec='seconds')}",
+        f"benchmarks = {','.join(runs)}",
+        f"elapsed    = {d}d {h}h {m}m {s}s",
+        "",
+        "# derived environment",
+    ]
+    lines += [
+        f"{e:22} = {os.environ.get(e, '<unset>')}"
+        for e in ("FUSE", "PRISMA_CONCORDANT")
+    ]
+    lines += ["", "# top-level flags (artifact.py; defaults included)"]
+    lines += [f"{k:22} = {getattr(args, k)}" for k in sorted(vars(args))]
+    for name, ns in runs.items():
+        lines += ["", f"# [{name}] effective parameters"]
+        lines += [f"{k:22} = {v}" for k, v in sorted(vars(ns).items())]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"wrote run summary -> {path}", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="prisma benchmark suite")
     ap.add_argument(
         "--benchmark",
-        default="sweep,mem,ablation",
-        help="comma-separated benchmarks to run: sweep, mem, ablation",
+        default="sweep,mem,ablation,blas",
+        help="comma-separated benchmarks to run: sweep, mem, ablation, blas",
     )
     # shared parameters
     ap.add_argument("--sizes", default="128,256,512")
@@ -83,6 +108,11 @@ def main():
         "--fuse",
         action="store_true",
         help="enables prisma fusion analysis and transformation",
+    )
+    ap.add_argument(
+        "--concordant",
+        default="false",
+        help="true/false: run prisma's concordant transpose pass",
     )
     # input files
     ap.add_argument(
@@ -122,11 +152,16 @@ def main():
     if a.fuse:
         os.environ["FUSE"] = "1"
 
+    concordant_on = str(a.concordant).strip().lower() in ("true", "1", "yes", "on")
+    if concordant_on:
+        os.environ["PRISMA_CONCORDANT"] = "1"
+
     os.makedirs(OUT_DIR, exist_ok=True)
     dest = a.output or os.path.join(OUT_DIR, "<benchmark>_results.csv")
     print(
         f"prisma benchmark suite -> running {benches}  "
-        f"(fusion {'on' if a.fuse else 'off'}, results -> {dest})",
+        f"(fusion {'on' if a.fuse else 'off'}, "
+        f"concordant {'on' if concordant_on else 'off'}, results -> {dest})",
         flush=True,
     )
     start = time.perf_counter()
@@ -139,6 +174,8 @@ def main():
             return f"{base}_{name}{ext}"
         return os.path.join(OUT_DIR, f"{name}_results.csv")
 
+    runs = {}  # benchmark name -> effective namespace it was called with (for the summary)
+
     if "sweep" in benches:
         banner(
             "sweep",
@@ -150,23 +187,22 @@ def main():
             estimator=a.estimator,
             check=a.check,
         )
-        run_sweep(
-            types.SimpleNamespace(
-                sizes=a.sizes,
-                dens=a.dens,
-                threads=a.threads,
-                galley_single_thread=a.galley_single_thread,
-                reps=a.reps,
-                modes=a.modes,
-                check=a.check,
-                estimator=a.estimator,
-                timeout=a.timeout,
-                expr_file=a.expressions,
-                out=out_for("sweep"),
-                datadir=os.path.join(tempfile.gettempdir(), "prisma-bench-einsum"),
-                save_plans=False,
-            )
+        runs["sweep"] = types.SimpleNamespace(
+            sizes=a.sizes,
+            dens=a.dens,
+            threads=a.threads,
+            galley_single_thread=a.galley_single_thread,
+            reps=a.reps,
+            modes=a.modes,
+            check=a.check,
+            estimator=a.estimator,
+            timeout=a.timeout,
+            expr_file=a.expressions,
+            out=out_for("sweep"),
+            datadir=os.path.join(tempfile.gettempdir(), "prisma-bench-einsum"),
+            save_plans=False,
         )
+        run_sweep(runs["sweep"])
 
     if "mem" in benches:
         banner(
@@ -176,20 +212,19 @@ def main():
             reps=a.reps,
             check=a.check,
         )
-        run_mem(
-            types.SimpleNamespace(
-                matrices=a.suite_sparse_matrices,
-                check=a.check,
-                reps=a.reps,
-                timeout=a.timeout,
-                threads=a.threads,
-                estimator="cohen,dc",
-                cohen_k=a.cohen_k,
-                modes="prisma,galley",
-                no_galley=False,
-                out=out_for("mem"),
-            )
+        runs["mem"] = types.SimpleNamespace(
+            matrices=a.suite_sparse_matrices,
+            check=a.check,
+            reps=a.reps,
+            timeout=a.timeout,
+            threads=a.threads,
+            estimator="cohen,dc",
+            cohen_k=a.cohen_k,
+            modes="prisma,galley",
+            no_galley=False,
+            out=out_for("mem"),
         )
+        run_mem(runs["mem"])
 
     if "ablation" in benches:
         # TODO: transform this environment into a runner parameter
@@ -202,34 +237,32 @@ def main():
             threads=max(int(x) for x in a.threads.split(",")),
             reps=a.reps,
         )
-        run_ablation(
-            types.SimpleNamespace(
-                n=512,
-                dens=0.1,
-                threads=max(int(x) for x in a.threads.split(",")),
-                reps=a.reps,
-                check=a.check,
-                output=out_for("ablation"),
-                modes=a.modes,
-            )
+        runs["ablation"] = types.SimpleNamespace(
+            n=512,
+            dens=0.1,
+            threads=max(int(x) for x in a.threads.split(",")),
+            reps=a.reps,
+            check=a.check,
+            output=out_for("ablation"),
+            modes=a.modes,
         )
+        run_ablation(runs["ablation"])
 
     if "blas" in benches:
         bt = a.threads if a.threads != "1,8,16" else "16"
         bd = a.dens if a.dens != "0.1,0.01,0.001" else "0.001"
         bs = a.sizes if a.sizes != "128,256,512" else "512,1024,2048,4096,8192"
         banner("blas", sizes=bs, threads=bt, dens=bd, reps=a.reps)
-        run_blas(
-            types.SimpleNamespace(
-                sizes=bs, threads=bt, dens=bd, reps=a.reps, output=out_for("blas")
-            )
+        runs["blas"] = types.SimpleNamespace(
+            sizes=bs, threads=bt, dens=bd, reps=a.reps, output=out_for("blas")
         )
+        run_blas(runs["blas"])
 
-    total_time(time.perf_counter() - start)
+    elapsed = time.perf_counter() - start
+    total_time(elapsed)
 
     if a.summary is True:
-        # TODO: write all parameters into a file called summary.txt
-        pass
+        write_summary(os.path.join(OUT_DIR, "summary.txt"), a, runs, elapsed)
 
 
 if __name__ == "__main__":

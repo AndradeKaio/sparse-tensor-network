@@ -77,8 +77,6 @@ def write_operands(A, nops, datadir):
 
 
 def oracle(A):
-    """Actual nnz of A.A^T.A and its two candidate intermediates (scipy).
-    Keyed by the sorted output-index signature the plan nodes report."""
     AAt = A @ A.T
     AAt.eliminate_zeros()
     AtA = A.T @ A
@@ -90,14 +88,12 @@ def oracle(A):
 
 
 def run_prisma(datadir, expression, est, nthreads, timeout, reps, cohen_k=None):
-    """Unified prisma runner (ESTIMATOR=est): plan + execute + time. Parses
-    est_out_nnz/summary/plan_ms (stderr) + per-rep exec times (stdout).
-    cohen_k sets the Cohen KMV sketch size (COHEN_K); ignored by other estimators."""
     env = {
         **os.environ,
         "ESTIMATOR": est,
         "OMP_NUM_THREADS": str(nthreads),
-        "NO_RESULT": "1",  # skip the N^2 verification densify: measure compute footprint
+        "NO_RESULT": "0",
+        "PRISMA_CONCORDANT": "1",
     }
     if cohen_k is not None:
         env["COHEN_K"] = str(cohen_k)
@@ -250,21 +246,22 @@ def run(
                     # rerun the cell once per Cohen sketch size; tag the row cohen@<k>
                     for k in cohen_ks:
                         r = run_prisma(
-                            DATADIR, expression, est, nthreads, timeout, reps,
+                            DATADIR,
+                            expression,
+                            est,
+                            nthreads,
+                            timeout,
+                            reps,
                             cohen_k=k,
                         )
                         r["estimator"] = f"cohen@{k}"
                         runs.append(("prisma", r))
                 else:
-                    r = run_prisma(
-                        DATADIR, expression, est, nthreads, timeout, reps
-                    )
+                    r = run_prisma(DATADIR, expression, est, nthreads, timeout, reps)
                     r["estimator"] = est
                     runs.append(("prisma", r))
         if "galley" in modes:
-            g = run_galley(
-                DATADIR, expression, max(A.shape), nthreads, timeout, reps
-            )
+            g = run_galley(DATADIR, expression, max(A.shape), nthreads, timeout, reps)
             g["estimator"] = ""
             runs.append(("galley", g))
 
@@ -368,7 +365,9 @@ def run_mem(a):
     ths = [int(x) for x in a.threads.split(",")]
     nthreads = next((t for t in ths if t > 1), 8)
     estimators = [e.strip() for e in a.estimator.split(",") if e.strip()]
-    cohen_ks = [int(x) for x in str(getattr(a, "cohen_k", "128,2048")).split(",") if x.strip()]
+    cohen_ks = [
+        int(x) for x in str(getattr(a, "cohen_k", "128,2048")).split(",") if x.strip()
+    ]
     modes = a.modes.split(",")
 
     os.makedirs(CACHE, exist_ok=True)

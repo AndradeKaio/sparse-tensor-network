@@ -1,5 +1,5 @@
 expression,format,origin,name
-"ij,jk->ik","ds,ds",einsum,spgemm
+"ij,jk->ik","ds,ds",einsum,SpGEMM
 "ij,jk,kl->il","ds,ds,ds",einsum,chain3
 "ij,jk,kl,lm->im","ds,ds,ds,ds",einsum,chain4
 "ij,jk,kl,lm->im","ds,ds,dd,dd",einsum,abcd-SSDD
@@ -16,4 +16,4 @@ expression,format,origin,name
 "ijk,kn,jm,il->lmn","dss,dd,dd,dd",sparseauto,3D-TTMC
 "ijk,km,jl->ilm","dss,dd,dd",sparseauto,SpTTM-TTM
 "ij,ik,il->jkl","ds,ds,ds",einsum,star
-"ij,ik,kj->ij","ds,dd,dd",einsum,sddmm
+"ij,ik,kj->ij","ds,dd,dd",einsum,SDDMM
